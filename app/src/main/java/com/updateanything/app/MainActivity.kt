@@ -58,11 +58,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recycler: RecyclerView
 
     private lateinit var tabAppsContainer: LinearLayout
+    private lateinit var tabHistoryContainer: LinearLayout
     private lateinit var tabSettingsContainer: LinearLayout
     private lateinit var navApps: LinearLayout
+    private lateinit var navHistory: LinearLayout
     private lateinit var navSettings: LinearLayout
     private lateinit var tvInstallPermStatus: TextView
-    private lateinit var historySection: LinearLayout
     private lateinit var tvUpdateHistory: TextView
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -109,11 +110,12 @@ class MainActivity : AppCompatActivity() {
         btnCheckAll = findViewById(R.id.btnCheckAll)
         swipeRefresh = findViewById(R.id.swipeRefresh)
         tabAppsContainer = findViewById(R.id.tabAppsContainer)
+        tabHistoryContainer = findViewById(R.id.tabHistoryContainer)
         tabSettingsContainer = findViewById(R.id.tabSettingsContainer)
         navApps = findViewById(R.id.navApps)
+        navHistory = findViewById(R.id.navHistory)
         navSettings = findViewById(R.id.navSettings)
         tvInstallPermStatus = findViewById(R.id.tvInstallPermStatus)
-        historySection = findViewById(R.id.historySection)
         tvUpdateHistory = findViewById(R.id.tvUpdateHistory)
 
         apps = AppStore.load(this)
@@ -144,7 +146,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         navApps.setOnClickListener { selectTab(0) }
-        navSettings.setOnClickListener { selectTab(1) }
+        navHistory.setOnClickListener { selectTab(1) }
+        navSettings.setOnClickListener { selectTab(2) }
         selectTab(0)
 
         installReceiver = InstallSessionHelper.registerReceiver(this) { appId, status, message, confirmIntent ->
@@ -165,12 +168,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectTab(tabIndex: Int) {
         tabAppsContainer.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
-        tabSettingsContainer.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
+        tabHistoryContainer.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
+        tabSettingsContainer.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
 
         navApps.setBackgroundResource(if (tabIndex == 0) R.drawable.bg_nav_active_pill else 0)
-        navSettings.setBackgroundResource(if (tabIndex == 1) R.drawable.bg_nav_active_pill else 0)
+        navHistory.setBackgroundResource(if (tabIndex == 1) R.drawable.bg_nav_active_pill else 0)
+        navSettings.setBackgroundResource(if (tabIndex == 2) R.drawable.bg_nav_active_pill else 0)
 
         if (tabIndex == 1) {
+            refreshHistoryTab()
+        } else if (tabIndex == 2) {
             val allowed = packageManager.canRequestPackageInstalls()
             val trackedSummary = apps.joinToString("\n") { app ->
                 val v = ApkUpdater.getInstalledVersion(this, app)
@@ -184,6 +191,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshHistoryTab() {
+        val allHistory = apps.flatMap { app ->
+            app.updateHistory.map { entry -> "${app.name}\n$entry" }
+        }
+        tvUpdateHistory.text = if (allHistory.isNotEmpty()) {
+            allHistory.joinToString("\n\n")
+        } else {
+            "No updates recorded yet."
+        }
+    }
+
     private fun reconcileInstalledStates() {
         var changed = false
         apps.forEachIndexed { idx, app ->
@@ -191,6 +209,7 @@ class MainActivity : AppCompatActivity() {
             val tagVer = ApkUpdater.extractVersionFromUrl(app.lastRemoteModTag)
             val updatedByTag = !tagVer.isNullOrBlank() && !ApkUpdater.isUpdateAvailable(installedVer, tagVer)
             if (app.updateAvailable && updatedByTag) {
+                ApkUpdater.cancelNotification(this, app.name)
                 apps[idx] = app.copy(updateAvailable = false)
                 changed = true
             }
@@ -209,6 +228,7 @@ class MainActivity : AppCompatActivity() {
                 if (installedVer != null && app.updateAvailable &&
                     app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName
                 ) {
+                    ApkUpdater.cancelNotification(this, app.name)
                     apps[idx] = app.copy(updateAvailable = false)
                     changed = true
                 }
@@ -296,16 +316,7 @@ class MainActivity : AppCompatActivity() {
                 "Tap Update to install latest"
             }
         }
-
-        val allHistory = apps.flatMap { app ->
-            app.updateHistory.map { entry -> "${app.name}  •  $entry" }
-        }.take(6)
-        if (allHistory.isNotEmpty()) {
-            historySection.visibility = View.VISIBLE
-            tvUpdateHistory.text = allHistory.joinToString("\n")
-        } else {
-            historySection.visibility = View.GONE
-        }
+        refreshHistoryTab()
     }
 
     private fun scheduleBackgroundChecks() {
@@ -424,6 +435,7 @@ class MainActivity : AppCompatActivity() {
         if (status == PackageInstaller.STATUS_SUCCESS) {
             if (idx >= 0) {
                 val app = apps[idx]
+                ApkUpdater.cancelNotification(this, app.name)
                 apps[idx] = app.copy(updateAvailable = false)
                 AppStore.save(this, apps)
                 tvStatus.text = "${app.name} updated!"
@@ -482,6 +494,7 @@ class MainActivity : AppCompatActivity() {
                 AppStore.save(this, apps)
 
                 if (!hasUpdate || !downloadAndInstall) {
+                    if (!hasUpdate) ApkUpdater.cancelNotification(this, apps[currentIdx].name)
                     activeAppId = null
                     activeCancellation = null
                     runOnUiThread {
@@ -537,8 +550,8 @@ class MainActivity : AppCompatActivity() {
                         if (installedVer != null) "v$installedVer" else "New"
                     }
                     val newLabel = release.modTag.ifBlank { "v$apkVerName" }
-                    val histEntry = "$prevLabel → $newLabel"
-                    val updatedHist = (listOf(histEntry) + cur.updateHistory).distinct().take(5)
+                    val histEntry = "$prevLabel → $newLabel • ${ApkUpdater.formatTimestamp(now)}"
+                    val updatedHist = (listOf(histEntry) + cur.updateHistory).distinct().take(10)
                     apps[saveIdx] = cur.copy(
                         packageName = detectedPkg,
                         lastApkUrl = release.apkUrl,

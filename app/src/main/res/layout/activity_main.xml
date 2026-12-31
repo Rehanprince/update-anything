@@ -184,40 +184,53 @@
                         android:layout_weight="1"
                         android:clipToPadding="false"
                         android:paddingHorizontal="16dp"
-                        android:paddingBottom="12dp" />
+                        android:paddingBottom="96dp" />
                 </LinearLayout>
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+        </LinearLayout>
 
-            <!-- Update History Section -->
-            <LinearLayout
-                android:id="@+id/historySection"
+        <!-- History Tab -->
+        <LinearLayout
+            android:id="@+id/tabHistoryContainer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="96dp"
+            android:visibility="gone">
+
+            <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="92dp"
-                android:visibility="gone">
+                android:layout_height="match_parent">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:paddingHorizontal="4dp"
-                    android:paddingBottom="8dp"
-                    android:text="Update history"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvUpdateHistory"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_glass_banner"
-                    android:lineSpacingMultiplier="1.35"
-                    android:padding="14dp"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-            </LinearLayout>
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="Update History"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp" />
+
+                    <TextView
+                        android:id="@+id/tvUpdateHistory"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingMultiplier="1.45"
+                        android:paddingTop="12dp"
+                        android:text="No updates recorded yet."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </ScrollView>
         </LinearLayout>
 
         <!-- Settings Tab -->
@@ -278,10 +291,10 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Compact 2-Tab Floating Pill (Apps | Settings) -->
+    <!-- 3-Tab Floating Pill (Apps | History | Settings) -->
     <LinearLayout
         android:id="@+id/floatingNav"
-        android:layout_width="240dp"
+        android:layout_width="300dp"
         android:layout_height="60dp"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="16dp"
@@ -313,6 +326,30 @@
                 android:fontFamily="sans-serif-medium"
                 android:paddingTop="2dp"
                 android:text="Apps"
+                android:textColor="@color/text_primary"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navHistory"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_nav_history" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="2dp"
+                android:text="History"
                 android:textColor="@color/text_primary"
                 android:textSize="11.5sp" />
         </LinearLayout>

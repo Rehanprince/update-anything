@@ -1,5 +1,6 @@
 package com.updateanything.app
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +15,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 object ApkUpdater {
@@ -108,6 +112,19 @@ object ApkUpdater {
         if (bytes <= 0L) return ""
         val mb = bytes / (1024.0 * 1024.0)
         return if (mb >= 10.0) "${mb.toInt()} MB" else String.format("%.1f MB", mb)
+    }
+
+    fun formatTimestamp(ms: Long): String {
+        val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+        return sdf.format(Date(ms))
+    }
+
+    fun cancelNotification(context: Context, appName: String) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(appName.hashCode())
+        } catch (_: Exception) {
+        }
     }
 
     fun isUpdateAvailable(installedVersion: String?, remoteVersion: String?): Boolean {

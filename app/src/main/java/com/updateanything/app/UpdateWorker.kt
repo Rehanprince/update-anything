@@ -54,8 +54,8 @@ class UpdateWorker(
                             if (installedVer != null) "v$installedVer" else "New"
                         }
                         val newLabel = release.modTag.ifBlank { "v$apkVerName" }
-                        val entry = "$prevLabel → $newLabel"
-                        val updatedHist = (listOf(entry) + app.updateHistory).distinct().take(5)
+                        val entry = "$prevLabel → $newLabel • ${ApkUpdater.formatTimestamp(now)}"
+                        val updatedHist = (listOf(entry) + app.updateHistory).distinct().take(10)
                         apps[i] = apps[i].copy(
                             packageName = detectedPkg,
                             lastApkUrl = release.apkUrl,
@@ -74,6 +74,7 @@ class UpdateWorker(
                         // Keep the "Update Available" notification even if background download is interrupted
                     }
                 } else {
+                    ApkUpdater.cancelNotification(applicationContext, app.name)
                     apps[i] = app.copy(
                         lastCheckedAtMs = now,
                         lastRemoteModTag = release.modTag,
@@ -126,6 +127,7 @@ class UpdateWorker(
             .setContentTitle("$appName Update Available")
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
@@ -145,8 +147,9 @@ class UpdateWorker(
         val notif = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("$appName $modTag Ready to Install")
-            .setContentText("Tap to install ${apkFile.name}")
+            .setContentText("Tap to install")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
