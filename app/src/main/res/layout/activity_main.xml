@@ -148,18 +148,45 @@
                 android:paddingHorizontal="20dp"
                 android:paddingTop="18dp"
                 android:paddingBottom="10dp"
-                android:text="Your tracked apps"
+                android:text="Updates available"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/recyclerApps"
+            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                android:id="@+id/swipeRefresh"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="12dp" />
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvEmptyState"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="16dp"
+                        android:background="@drawable/bg_glass_banner"
+                        android:gravity="center"
+                        android:lineSpacingMultiplier="1.35"
+                        android:padding="24dp"
+                        android:text="All apps are up to date\nPull down or tap Refresh to check for new updates"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13.5sp"
+                        android:visibility="gone" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/recyclerApps"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
+                        android:paddingHorizontal="16dp"
+                        android:paddingBottom="12dp" />
+                </LinearLayout>
+            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
             <!-- Update History Section -->
             <LinearLayout

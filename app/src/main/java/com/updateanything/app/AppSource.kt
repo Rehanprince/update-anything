@@ -16,7 +16,8 @@ data class AppSource(
     val lastRemoteSizeBytes: Long = 0L,
     val lastApkSha256: String = "",
     val lastNotifiedTag: String = "",
-    val updateHistory: List<String> = emptyList()
+    val updateHistory: List<String> = emptyList(),
+    val updateAvailable: Boolean = false
 )
 
 object AppStore {
@@ -105,7 +106,8 @@ object AppStore {
                     lastRemoteSizeBytes = sizeBytes,
                     lastApkSha256 = sha256,
                     lastNotifiedTag = obj.optString("lastNotifiedTag", ""),
-                    updateHistory = history
+                    updateHistory = history,
+                    updateAvailable = obj.optBoolean("updateAvailable", false)
                 )
             )
         }
@@ -161,6 +163,7 @@ object AppStore {
                 put("lastApkSha256", app.lastApkSha256)
                 put("lastNotifiedTag", app.lastNotifiedTag)
                 put("updateHistory", JSONArray(app.updateHistory))
+                put("updateAvailable", app.updateAvailable)
             })
         }
         return arr.toString()

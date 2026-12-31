@@ -32,13 +32,16 @@ class UpdateWorker(
                 }
                 val installedVer = ApkUpdater.getInstalledVersion(applicationContext, app)
                 if (ApkUpdater.hasPendingUpdate(app, installedVer, release)) {
-                    if (app.lastNotifiedTag != release.modTag) {
-                        notifyUpdateAvailable(app.name, release)
+                    if (app.lastNotifiedTag != release.modTag || !app.updateAvailable) {
+                        if (app.lastNotifiedTag != release.modTag) {
+                            notifyUpdateAvailable(app.name, release)
+                        }
                         apps[i] = app.copy(
                             lastCheckedAtMs = now,
                             lastRemoteModTag = release.modTag,
                             lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else app.lastRemoteSizeBytes,
-                            lastNotifiedTag = release.modTag
+                            lastNotifiedTag = release.modTag,
+                            updateAvailable = true
                         )
                         changed = true
                     }
@@ -63,7 +66,8 @@ class UpdateWorker(
                             lastRemoteSizeBytes = dl.byteSize,
                             lastApkSha256 = dl.sha256,
                             lastNotifiedTag = release.modTag,
-                            updateHistory = updatedHist
+                            updateHistory = updatedHist,
+                            updateAvailable = true
                         )
                         changed = true
                         notifyUpdateReady(app.name, release.modTag, dl.file)
@@ -74,7 +78,8 @@ class UpdateWorker(
                     apps[i] = app.copy(
                         lastCheckedAtMs = now,
                         lastRemoteModTag = release.modTag,
-                        lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else app.lastRemoteSizeBytes
+                        lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else app.lastRemoteSizeBytes,
+                        updateAvailable = false
                     )
                     changed = true
                 }

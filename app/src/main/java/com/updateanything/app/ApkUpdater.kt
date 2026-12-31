@@ -2,7 +2,9 @@ package com.updateanything.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Environment
 import androidx.core.content.FileProvider
 import java.io.File
@@ -203,6 +205,33 @@ object ApkUpdater {
             context.packageManager.getApplicationIcon(resolved)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun hasSignatureConflict(context: Context, apkFile: File, targetPackage: String): Boolean {
+        if (targetPackage.isBlank()) return false
+        val pm = context.packageManager
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val installedInfo = pm.getPackageInfo(targetPackage, PackageManager.GET_SIGNING_CERTIFICATES)
+                val apkInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+                    ?: return false
+                val instSigs = installedInfo.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+                    ?: return false
+                val apkSigs = apkInfo.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+                    ?: return false
+                instSigs.isNotEmpty() && apkSigs.isNotEmpty() && instSigs.intersect(apkSigs).isEmpty()
+            } else {
+                val installedInfo = pm.getPackageInfo(targetPackage, PackageManager.GET_SIGNATURES)
+                val apkInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+                    ?: return false
+                val instSigs = installedInfo.signatures?.map { it.toCharsString() }?.toSet() ?: return false
+                val apkSigs = apkInfo.signatures?.map { it.toCharsString() }?.toSet() ?: return false
+                instSigs.isNotEmpty() && apkSigs.isNotEmpty() && instSigs.intersect(apkSigs).isEmpty()
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 

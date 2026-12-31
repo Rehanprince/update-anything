@@ -1,7 +1,9 @@
 package com.updateanything.app
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -18,6 +20,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -26,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -35,7 +39,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -47,8 +51,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvLastChecked: TextView
     private lateinit var tvPendingTitle: TextView
+    private lateinit var tvEmptyState: TextView
     private lateinit var bannerProgressRing: CircularProgressIndicator
     private lateinit var btnCheckAll: MaterialButton
+    private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var recycler: RecyclerView
 
     private lateinit var tabAppsContainer: LinearLayout
@@ -60,10 +66,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUpdateHistory: TextView
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val inFlightJobs = ConcurrentHashMap<String, ApkUpdater.DownloadCancellation>()
+    private val pendingQueue = ArrayDeque<Pair<String, Boolean>>() // (appId, downloadAndInstall)
+    @Volatile
+    private var activeAppId: String? = null
+    @Volatile
+    private var activeCancellation: ApkUpdater.DownloadCancellation? = null
+    private val installingIds = HashSet<String>()
     private val expandedIds = HashSet<String>()
     private val animatedIds = HashSet<String>()
-    private var pendingInstallFile: File? = null
+    private var pendingInstallFile: Pair<String, File>? = null
+    private var installReceiver: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,8 +104,10 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvLastChecked = findViewById(R.id.tvLastChecked)
         tvPendingTitle = findViewById(R.id.tvPendingTitle)
+        tvEmptyState = findViewById(R.id.tvEmptyState)
         bannerProgressRing = findViewById(R.id.bannerProgressRing)
         btnCheckAll = findViewById(R.id.btnCheckAll)
+        swipeRefresh = findViewById(R.id.swipeRefresh)
         tabAppsContainer = findViewById(R.id.tabAppsContainer)
         tabSettingsContainer = findViewById(R.id.tabSettingsContainer)
         navApps = findViewById(R.id.navApps)
@@ -109,8 +123,16 @@ class MainActivity : AppCompatActivity() {
         adapter = AppAdapter()
         recycler.adapter = adapter
 
-        btnCheckAll.setOnClickListener { queueAllUpdates() }
-        findViewById<ImageButton>(R.id.btnRefresh).setOnClickListener { queueAllUpdates() }
+        swipeRefresh.setColorSchemeColors(ContextCompat.getColor(this, R.color.accent_lime))
+        swipeRefresh.setProgressBackgroundColorSchemeColor(ContextCompat.getColor(this, R.color.surface_card))
+        swipeRefresh.setOnRefreshListener {
+            queueChecks(downloadIfPending = false)
+        }
+
+        btnCheckAll.setOnClickListener { queueChecks(downloadIfPending = true) }
+        findViewById<ImageButton>(R.id.btnRefresh).setOnClickListener {
+            queueChecks(downloadIfPending = false)
+        }
 
         findViewById<MaterialButton>(R.id.btnOpenInstallSettings).setOnClickListener {
             startActivity(
@@ -125,9 +147,19 @@ class MainActivity : AppCompatActivity() {
         navSettings.setOnClickListener { selectTab(1) }
         selectTab(0)
 
+        installReceiver = InstallSessionHelper.registerReceiver(this) { appId, status, message, confirmIntent ->
+            handleInstallCallback(appId, status, message, confirmIntent)
+        }
+
         scheduleBackgroundChecks()
         rebuildDisplayedList()
         refreshSummary()
+
+        // Silently check for updates on launch if never checked or stale (>15 min)
+        val latestCheck = apps.maxOfOrNull { it.lastCheckedAtMs } ?: 0L
+        if (System.currentTimeMillis() - latestCheck > TimeUnit.MINUTES.toMillis(15)) {
+            queueChecks(downloadIfPending = false)
+        }
     }
 
     private fun selectTab(tabIndex: Int) {
@@ -139,63 +171,81 @@ class MainActivity : AppCompatActivity() {
 
         if (tabIndex == 1) {
             val allowed = packageManager.canRequestPackageInstalls()
-            tvInstallPermStatus.text = if (allowed) {
-                "Install unknown apps: Allowed"
-            } else {
-                "Install unknown apps: Not allowed yet (required to install updates)"
+            val trackedSummary = apps.joinToString("\n") { app ->
+                val v = ApkUpdater.getInstalledVersion(this, app)
+                "• ${app.name}: " + (if (v != null) "v$v" else "Not installed")
             }
+            tvInstallPermStatus.text = (if (allowed) {
+                "Install unknown apps: Allowed\n\n"
+            } else {
+                "Install unknown apps: Not allowed yet (required to install updates)\n\n"
+            }) + "Tracked apps:\n$trackedSummary"
         }
     }
 
     override fun onResume() {
         super.onResume()
-        apps = AppStore.load(this)
-        rebuildDisplayedList()
-        refreshSummary()
+        if (activeAppId == null && installingIds.isEmpty()) {
+            apps = AppStore.load(this)
+            // Re-sync updateAvailable flag against newly installed packages
+            var changed = false
+            apps.forEachIndexed { idx, app ->
+                val installedVer = ApkUpdater.getInstalledVersion(this, app)
+                if (installedVer != null && isAppUpdated(app, installedVer) && app.updateAvailable) {
+                    apps[idx] = app.copy(updateAvailable = false)
+                    changed = true
+                }
+            }
+            if (changed) AppStore.save(this, apps)
+            rebuildDisplayedList()
+            refreshSummary()
+        }
 
         val queued = pendingInstallFile
-        if (queued != null && queued.exists() && packageManager.canRequestPackageInstalls()) {
+        if (queued != null && queued.second.exists() && packageManager.canRequestPackageInstalls()) {
             pendingInstallFile = null
-            startActivity(ApkUpdater.installIntent(this, queued))
-        }
-    }
-
-    private fun rebuildDisplayedList() {
-        displayedApps = apps.filter { !isAppUpdated(it) || inFlightJobs.containsKey(it.id) }
-        adapter.notifyDataSetChanged()
-    }
-
-    private fun queueAllUpdates() {
-        apps.forEachIndexed { index, app ->
-            if (!isAppUpdated(app) || inFlightJobs.isEmpty()) {
-                checkAndUpdate(index)
-            }
+            launchSessionInstall(queued.first, queued.second)
         }
     }
 
     override fun onDestroy() {
-        inFlightJobs.values.forEach { it.cancel() }
-        inFlightJobs.clear()
+        pendingQueue.clear()
+        activeCancellation?.cancel()
+        installReceiver?.let { runCatching { unregisterReceiver(it) } }
         executor.shutdownNow()
         super.onDestroy()
     }
 
-    private fun isAppUpdated(app: AppSource): Boolean {
-        val installedVer = ApkUpdater.getInstalledVersion(this, app) ?: return false
-        if (app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName) return true
+    private fun isAppUpdated(app: AppSource, installedVer: String? = ApkUpdater.getInstalledVersion(this, app)): Boolean {
+        if (installedVer == null) return false
+        if (app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName && !app.updateAvailable) {
+            return true
+        }
         val tagVer = ApkUpdater.extractVersionFromUrl(app.lastRemoteModTag)
         return !tagVer.isNullOrBlank() && !ApkUpdater.isUpdateAvailable(installedVer, tagVer)
     }
 
+    private fun hasVisibleUpdate(app: AppSource): Boolean {
+        if (app.id == activeAppId || installingIds.contains(app.id)) return true
+        return app.updateAvailable && !isAppUpdated(app)
+    }
+
+    private fun rebuildDisplayedList() {
+        displayedApps = apps.filter { hasVisibleUpdate(it) }
+        tvEmptyState.visibility = if (displayedApps.isEmpty()) View.VISIBLE else View.GONE
+        adapter.notifyDataSetChanged()
+    }
+
     private fun refreshSummary() {
-        val pendingCount = apps.count { !isAppUpdated(it) }
-        val isChecking = inFlightJobs.isNotEmpty()
+        val pendingCount = apps.count { it.updateAvailable && !isAppUpdated(it) }
+        val isChecking = activeAppId != null || pendingQueue.isNotEmpty() || installingIds.isNotEmpty()
 
         tvPendingTitle.text = when {
+            installingIds.isNotEmpty() -> "Installing update..."
             isChecking -> "Checking for updates..."
             pendingCount == 0 -> "All apps up to date"
-            pendingCount == 1 -> "1 update pending"
-            else -> "$pendingCount updates pending"
+            pendingCount == 1 -> "1 update available"
+            else -> "$pendingCount updates available"
         }
 
         if (isChecking) {
@@ -203,6 +253,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             bannerProgressRing.isIndeterminate = false
             bannerProgressRing.progress = 100
+            swipeRefresh.isRefreshing = false
         }
 
         val canUpdateAll = pendingCount > 0 && !isChecking
@@ -253,9 +304,38 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun launchInstaller(apkFile: File) {
+    private fun queueChecks(downloadIfPending: Boolean) {
+        if (downloadIfPending) {
+            apps.filter { it.updateAvailable && !isAppUpdated(it) }.forEach { app ->
+                enqueueItem(app.id, true)
+            }
+        } else {
+            apps.forEach { app ->
+                enqueueItem(app.id, false)
+            }
+        }
+        startNextInQueue()
+    }
+
+    private fun enqueueItem(appId: String, downloadAndInstall: Boolean) {
+        if (activeAppId == appId) return
+        if (pendingQueue.any { it.first == appId }) return
+        pendingQueue.addLast(appId to downloadAndInstall)
+    }
+
+    private fun startNextInQueue() {
+        if (activeAppId != null) return
+        val next = pendingQueue.pollFirst() ?: run {
+            rebuildDisplayedList()
+            refreshSummary()
+            return
+        }
+        processAppUpdate(next.first, next.second)
+    }
+
+    private fun launchSessionInstall(appId: String, apkFile: File) {
         if (!packageManager.canRequestPackageInstalls()) {
-            pendingInstallFile = apkFile
+            pendingInstallFile = appId to apkFile
             Toast.makeText(this, "Allow 'Install unknown apps' to continue", Toast.LENGTH_LONG).show()
             startActivity(
                 Intent(
@@ -265,15 +345,90 @@ class MainActivity : AppCompatActivity() {
             )
             return
         }
-        startActivity(ApkUpdater.installIntent(this, apkFile))
+
+        val appIdx = apps.indexOfFirst { it.id == appId }
+        val app = apps.getOrNull(appIdx)
+        val targetPkg = app?.packageName.orEmpty()
+        if (ApkUpdater.hasSignatureConflict(this, apkFile, targetPkg)) {
+            AlertDialog.Builder(this)
+                .setTitle("Signature Conflict")
+                .setMessage("${app?.name ?: "App"} is currently installed with a different developer signature. Uninstall the old app first to install this update?")
+                .setPositiveButton("Uninstall Old") { _, _ ->
+                    pendingInstallFile = appId to apkFile
+                    startActivity(
+                        Intent(Intent.ACTION_DELETE, Uri.parse("package:$targetPkg"))
+                    )
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+
+        installingIds.add(appId)
+        rebuildDisplayedList()
+        refreshSummary()
+        tvStatus.text = "Installing ${app?.name ?: "update"}..."
+
+        executor.execute {
+            try {
+                InstallSessionHelper.startSessionInstall(this, appId, apkFile) { pct ->
+                    runOnUiThread {
+                        val dispPos = displayedApps.indexOfFirst { it.id == appId }
+                        val vh = if (dispPos >= 0) recycler.findViewHolderForAdapterPosition(dispPos) as? AppAdapter.VH else null
+                        vh?.let {
+                            it.progressRing.visibility = View.VISIBLE
+                            it.progressRing.isIndeterminate = false
+                            it.progressRing.progress = pct
+                            it.tvLast.text = "Installing ($pct%)"
+                            it.btnUpdate.text = "Installing"
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                installingIds.remove(appId)
+                runOnUiThread {
+                    rebuildDisplayedList()
+                    refreshSummary()
+                    startActivity(ApkUpdater.installIntent(this, apkFile))
+                }
+            }
+        }
     }
 
-    private fun checkAndUpdate(position: Int) {
-        val app = apps[position]
-        if (inFlightJobs[app.id] != null) return
+    private fun handleInstallCallback(appId: String, status: Int, message: String?, confirmIntent: Intent?) {
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && confirmIntent != null) {
+            confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(confirmIntent)
+            return
+        }
+        installingIds.remove(appId)
+        val idx = apps.indexOfFirst { it.id == appId }
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            if (idx >= 0) {
+                val app = apps[idx]
+                apps[idx] = app.copy(updateAvailable = false)
+                AppStore.save(this, apps)
+                tvStatus.text = "${app.name} updated!"
+            }
+            Toast.makeText(this, "Update installed!", Toast.LENGTH_SHORT).show()
+        } else {
+            tvStatus.text = "Install failed: ${message ?: "cancelled"}"
+        }
+        rebuildDisplayedList()
+        refreshSummary()
+        startNextInQueue()
+    }
 
+    private fun processAppUpdate(appId: String, downloadAndInstall: Boolean) {
+        val idx = apps.indexOfFirst { it.id == appId }
+        if (idx < 0) {
+            startNextInQueue()
+            return
+        }
+        val app = apps[idx]
         val cancellation = ApkUpdater.DownloadCancellation()
-        inFlightJobs[app.id] = cancellation
+        activeAppId = appId
+        activeCancellation = cancellation
         rebuildDisplayedList()
         refreshSummary()
         tvStatus.text = "Checking ${app.name}..."
@@ -282,31 +437,38 @@ class MainActivity : AppCompatActivity() {
             try {
                 val now = System.currentTimeMillis()
                 val release = ApkUpdater.resolveRemoteRelease(app.pageUrl)
+                val currentIdx = apps.indexOfFirst { it.id == appId }
+                if (currentIdx < 0) return@execute
+
                 if (release == null) {
-                    apps[position] = app.copy(lastCheckedAtMs = now)
+                    apps[currentIdx] = apps[currentIdx].copy(lastCheckedAtMs = now)
                     AppStore.save(this, apps)
-                    inFlightJobs.remove(app.id)
+                    activeAppId = null
+                    activeCancellation = null
                     runOnUiThread {
-                        rebuildDisplayedList()
-                        refreshSummary()
                         tvStatus.text = "${app.name}: no APK link found"
+                        startNextInQueue()
                     }
                     return@execute
                 }
 
-                val installedVer = ApkUpdater.getInstalledVersion(this, app)
-                if (!ApkUpdater.hasPendingUpdate(app, installedVer, release)) {
-                    apps[position] = app.copy(
-                        lastCheckedAtMs = now,
-                        lastRemoteModTag = release.modTag,
-                        lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else app.lastRemoteSizeBytes
-                    )
-                    AppStore.save(this, apps)
-                    inFlightJobs.remove(app.id)
+                val installedVer = ApkUpdater.getInstalledVersion(this, apps[currentIdx])
+                val hasUpdate = ApkUpdater.hasPendingUpdate(apps[currentIdx], installedVer, release)
+
+                apps[currentIdx] = apps[currentIdx].copy(
+                    lastCheckedAtMs = now,
+                    lastRemoteModTag = release.modTag,
+                    lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else apps[currentIdx].lastRemoteSizeBytes,
+                    updateAvailable = hasUpdate
+                )
+                AppStore.save(this, apps)
+
+                if (!hasUpdate || !downloadAndInstall) {
+                    activeAppId = null
+                    activeCancellation = null
                     runOnUiThread {
-                        rebuildDisplayedList()
-                        refreshSummary()
-                        tvStatus.text = "${app.name}: Updated (${release.modTag})"
+                        tvStatus.text = if (hasUpdate) "${app.name}: ${release.modTag} available" else "${app.name}: Up to date"
+                        startNextInQueue()
                     }
                     return@execute
                 }
@@ -331,7 +493,7 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             "Downloading ${app.name} ($percent%)"
                         }
-                        val dispPos = displayedApps.indexOfFirst { it.id == app.id }
+                        val dispPos = displayedApps.indexOfFirst { it.id == appId }
                         val vh = if (dispPos >= 0) recycler.findViewHolderForAdapterPosition(dispPos) as? AppAdapter.VH else null
                         vh?.let {
                             it.progressRing.visibility = View.VISIBLE
@@ -347,49 +509,52 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                val detectedPkg = app.packageName.ifBlank {
-                    ApkUpdater.getApkPackageName(this, dl.file).orEmpty()
+                val saveIdx = apps.indexOfFirst { it.id == appId }
+                if (saveIdx >= 0) {
+                    val cur = apps[saveIdx]
+                    val detectedPkg = cur.packageName.ifBlank {
+                        ApkUpdater.getApkPackageName(this, dl.file).orEmpty()
+                    }
+                    val apkVerName = ApkUpdater.getApkVersionName(this, dl.file).orEmpty()
+                    val prevLabel = cur.lastRemoteModTag.ifBlank {
+                        if (installedVer != null) "v$installedVer" else "New"
+                    }
+                    val newLabel = release.modTag.ifBlank { "v$apkVerName" }
+                    val histEntry = "$prevLabel → $newLabel"
+                    val updatedHist = (listOf(histEntry) + cur.updateHistory).distinct().take(5)
+                    apps[saveIdx] = cur.copy(
+                        packageName = detectedPkg,
+                        lastApkUrl = release.apkUrl,
+                        lastApkVersionName = apkVerName,
+                        lastCheckedAtMs = now,
+                        lastRemoteModTag = release.modTag,
+                        lastRemoteSizeBytes = dl.byteSize,
+                        lastApkSha256 = dl.sha256,
+                        lastNotifiedTag = release.modTag,
+                        updateHistory = updatedHist,
+                        updateAvailable = true
+                    )
+                    AppStore.save(this, apps)
                 }
-                val apkVerName = ApkUpdater.getApkVersionName(this, dl.file).orEmpty()
-                val prevLabel = app.lastRemoteModTag.ifBlank {
-                    if (installedVer != null) "v$installedVer" else "New"
-                }
-                val newLabel = release.modTag.ifBlank { "v$apkVerName" }
-                val histEntry = "$prevLabel → $newLabel"
-                val updatedHist = (listOf(histEntry) + app.updateHistory).distinct().take(5)
-                apps[position] = app.copy(
-                    packageName = detectedPkg,
-                    lastApkUrl = release.apkUrl,
-                    lastApkVersionName = apkVerName,
-                    lastCheckedAtMs = now,
-                    lastRemoteModTag = release.modTag,
-                    lastRemoteSizeBytes = dl.byteSize,
-                    lastApkSha256 = dl.sha256,
-                    lastNotifiedTag = release.modTag,
-                    updateHistory = updatedHist
-                )
-                AppStore.save(this, apps)
-                inFlightJobs.remove(app.id)
 
+                activeAppId = null
+                activeCancellation = null
                 runOnUiThread {
-                    rebuildDisplayedList()
-                    refreshSummary()
-                    tvStatus.text = "${app.name}: ready to install (${release.modTag})"
-                    launchInstaller(dl.file)
+                    launchSessionInstall(appId, dl.file)
                 }
             } catch (_: ApkUpdater.CancelledException) {
-                inFlightJobs.remove(app.id)
+                activeAppId = null
+                activeCancellation = null
                 runOnUiThread {
-                    rebuildDisplayedList()
-                    refreshSummary()
                     tvStatus.text = "${app.name}: cancelled"
+                    startNextInQueue()
                 }
             } catch (e: Exception) {
-                inFlightJobs.remove(app.id)
+                activeAppId = null
+                activeCancellation = null
                 runOnUiThread {
-                    rebuildDisplayedList()
-                    refreshSummary()
                     tvStatus.text = "${app.name} error: ${e.message}"
+                    startNextInQueue()
                 }
             }
         }
@@ -416,7 +581,8 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val app = displayedApps[position]
-            val isRunning = inFlightJobs.containsKey(app.id)
+            val isRunning = app.id == activeAppId
+            val isInstalling = installingIds.contains(app.id)
 
             val appIcon = ApkUpdater.getAppIcon(this@MainActivity, app)
             if (appIcon != null) {
@@ -431,24 +597,21 @@ class MainActivity : AppCompatActivity() {
 
             holder.tvName.text = app.name
             val installedVer = ApkUpdater.getInstalledVersion(this@MainActivity, app)
-            val updated = isAppUpdated(app)
             val sizeText = ApkUpdater.formatFileSize(app.lastRemoteSizeBytes)
-            val tagText = app.lastRemoteModTag.ifBlank {
-                if (installedVer != null) "v$installedVer" else "Ready"
-            }
+            val tagText = app.lastRemoteModTag.ifBlank { "New" }
 
             holder.tvLast.text = when {
+                isInstalling -> "Installing..."
                 isRunning -> "Checking..."
-                updated && sizeText.isNotEmpty() -> "✓ Updated • $sizeText • $tagText"
-                updated -> "✓ Updated • $tagText"
-                installedVer != null && sizeText.isNotEmpty() -> "$sizeText • Installed $installedVer"
-                installedVer != null -> "Installed $installedVer • Update ready"
-                else -> "Tap Install to fetch latest"
+                installedVer != null && sizeText.isNotEmpty() -> "$sizeText • $tagText available"
+                installedVer != null -> "$tagText update available"
+                sizeText.isNotEmpty() -> "$sizeText • $tagText ready"
+                else -> "$tagText ready to install"
             }
 
             holder.btnUpdate.text = when {
+                isInstalling -> "Installing"
                 isRunning -> "Cancel"
-                updated -> "Updated"
                 installedVer != null -> "Update"
                 else -> "Install"
             }
@@ -459,10 +622,10 @@ class MainActivity : AppCompatActivity() {
                     holder.btnUpdate.strokeColor = ColorStateList.valueOf(Color.parseColor("#88FFFFFF"))
                     holder.btnUpdate.alpha = 1.0f
                 }
-                updated -> {
+                isInstalling -> {
                     holder.btnUpdate.setTextColor(lime)
                     holder.btnUpdate.strokeColor = ColorStateList.valueOf(Color.parseColor("#4D6620"))
-                    holder.btnUpdate.alpha = 0.8f
+                    holder.btnUpdate.alpha = 0.75f
                 }
                 else -> {
                     holder.btnUpdate.setTextColor(lime)
@@ -471,7 +634,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (isRunning) {
+            if (isRunning || isInstalling) {
                 holder.progressRing.visibility = View.VISIBLE
                 holder.progressRing.isIndeterminate = true
             } else {
@@ -512,13 +675,12 @@ class MainActivity : AppCompatActivity() {
             }
 
             holder.btnUpdate.setOnClickListener {
-                val realPos = apps.indexOfFirst { it.id == app.id }
-                if (realPos < 0) return@setOnClickListener
-                val activeJob = inFlightJobs[app.id]
-                if (activeJob != null) {
-                    activeJob.cancel()
+                if (isInstalling) return@setOnClickListener
+                if (app.id == activeAppId) {
+                    activeCancellation?.cancel()
                 } else {
-                    checkAndUpdate(realPos)
+                    enqueueItem(app.id, true)
+                    startNextInQueue()
                 }
             }
         }
