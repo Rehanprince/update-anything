@@ -269,7 +269,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rebuildDisplayedList() {
-        displayedApps = apps.filter { hasVisibleUpdate(it) }
+        displayedApps = apps.sortedBy { if (hasVisibleUpdate(it)) 0 else 1 }
         tvEmptyState.visibility = if (displayedApps.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
     }
@@ -627,12 +627,17 @@ class MainActivity : AppCompatActivity() {
 
             holder.tvName.text = app.name
             val installedVer = ApkUpdater.getInstalledVersion(this@MainActivity, app)
+            val isUpdated = installedVer != null && !app.updateAvailable && isAppUpdated(app, installedVer)
             val sizeText = ApkUpdater.formatFileSize(app.lastRemoteSizeBytes)
-            val tagText = app.lastRemoteModTag.ifBlank { "New" }
+            val tagText = app.lastRemoteModTag.ifBlank {
+                if (installedVer != null) "v$installedVer" else "New"
+            }
 
             holder.tvLast.text = when {
                 isInstalling -> "Installing..."
                 isRunning -> "Checking..."
+                isUpdated && sizeText.isNotEmpty() -> "✓ Updated • $sizeText • $tagText"
+                isUpdated -> "✓ Updated • $tagText"
                 installedVer != null && sizeText.isNotEmpty() -> "$sizeText • $tagText available"
                 installedVer != null -> "$tagText update available"
                 sizeText.isNotEmpty() -> "$sizeText • $tagText ready"
@@ -642,6 +647,7 @@ class MainActivity : AppCompatActivity() {
             holder.btnUpdate.text = when {
                 isInstalling -> "Installing"
                 isRunning -> "Cancel"
+                isUpdated -> "Updated"
                 installedVer != null -> "Update"
                 else -> "Install"
             }
@@ -653,6 +659,11 @@ class MainActivity : AppCompatActivity() {
                     holder.btnUpdate.alpha = 1.0f
                 }
                 isInstalling -> {
+                    holder.btnUpdate.setTextColor(lime)
+                    holder.btnUpdate.strokeColor = ColorStateList.valueOf(Color.parseColor("#4D6620"))
+                    holder.btnUpdate.alpha = 0.75f
+                }
+                isUpdated -> {
                     holder.btnUpdate.setTextColor(lime)
                     holder.btnUpdate.strokeColor = ColorStateList.valueOf(Color.parseColor("#4D6620"))
                     holder.btnUpdate.alpha = 0.75f
