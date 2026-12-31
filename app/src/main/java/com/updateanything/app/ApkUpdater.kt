@@ -162,7 +162,7 @@ object ApkUpdater {
         val pm = context.packageManager
         val candidates = when (source.id) {
             "instapro2" -> listOf(source.packageName, "com.instapro2", "com.instapro2.android", "com.instapro.two")
-            "snapchatpro" -> listOf(source.packageName, "com.snapchat.pro", "com.sammods.snapchat", "com.snapchatpro.android")
+            "snapchatpro" -> listOf(source.packageName, "com.snapchat.pro", "com.snapchat", "com.sammods.snapchat", "com.snapchatpro.android")
             "youtubepro" -> listOf(source.packageName, "com.youtube.pro", "com.sammods.youtube", "com.ytpro.app")
             else -> listOf(source.packageName)
         }.filter { it.isNotBlank() }.distinct()
@@ -182,7 +182,7 @@ object ApkUpdater {
                 val label = pm.getApplicationLabel(app).toString().lowercase()
                 when (source.id) {
                     "instapro2" -> pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
-                    "snapchatpro" -> label.contains("snapchat pro") || label.contains("snapchatpro") || (pkg != "com.snapchat.android" && (pkg.contains("snapchatpro") || pkg.contains("snapchat.pro")))
+                    "snapchatpro" -> label.contains("snapchat pro") || label.contains("snapchatpro") || (pkg != "com.snapchat.android" && (pkg == "com.snapchat" || pkg.contains("snapchatpro") || pkg.contains("snapchat.pro")))
                     else -> pkg.contains("youtubepro") || pkg.contains("ytpro") || label.contains("youtube pro") || label.contains("youtubepro")
                 }
             }?.packageName

@@ -71,6 +71,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var activeAppId: String? = null
     @Volatile
+    private var activeDownloadAndInstall: Boolean = false
+    @Volatile
     private var activeCancellation: ApkUpdater.DownloadCancellation? = null
     private val installingIds = HashSet<String>()
     private val expandedIds = HashSet<String>()
@@ -159,9 +161,9 @@ class MainActivity : AppCompatActivity() {
         rebuildDisplayedList()
         refreshSummary()
 
-        // Silently check for updates on launch if never checked or stale (>15 min)
+        // Silently check for updates on launch only if never checked or stale (>6 hours)
         val latestCheck = apps.maxOfOrNull { it.lastCheckedAtMs } ?: 0L
-        if (System.currentTimeMillis() - latestCheck > TimeUnit.MINUTES.toMillis(15)) {
+        if (latestCheck == 0L || System.currentTimeMillis() - latestCheck > TimeUnit.HOURS.toMillis(6)) {
             queueChecks(downloadIfPending = false)
         }
     }
@@ -208,7 +210,8 @@ class MainActivity : AppCompatActivity() {
             val installedVer = ApkUpdater.getInstalledVersion(this, app) ?: return@forEachIndexed
             val tagVer = ApkUpdater.extractVersionFromUrl(app.lastRemoteModTag)
             val updatedByTag = !tagVer.isNullOrBlank() && !ApkUpdater.isUpdateAvailable(installedVer, tagVer)
-            if (app.updateAvailable && updatedByTag) {
+            val updatedByInstalledVer = app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName
+            if (app.updateAvailable && (updatedByTag || updatedByInstalledVer)) {
                 ApkUpdater.cancelNotification(this, app.name)
                 apps[idx] = app.copy(updateAvailable = false)
                 changed = true
@@ -458,6 +461,7 @@ class MainActivity : AppCompatActivity() {
         val app = apps[idx]
         val cancellation = ApkUpdater.DownloadCancellation()
         activeAppId = appId
+        activeDownloadAndInstall = downloadAndInstall
         activeCancellation = cancellation
         rebuildDisplayedList()
         refreshSummary()
@@ -621,7 +625,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val app = displayedApps[position]
-            val isRunning = app.id == activeAppId
+            val isRunning = app.id == activeAppId && activeDownloadAndInstall
             val isInstalling = installingIds.contains(app.id)
 
             val appIcon = ApkUpdater.getAppIcon(this@MainActivity, app)
