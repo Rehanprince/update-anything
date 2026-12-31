@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         scheduleBackgroundChecks()
+        reconcileInstalledStates()
         rebuildDisplayedList()
         refreshSummary()
 
@@ -183,6 +184,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun reconcileInstalledStates() {
+        var changed = false
+        apps.forEachIndexed { idx, app ->
+            val installedVer = ApkUpdater.getInstalledVersion(this, app) ?: return@forEachIndexed
+            val tagVer = ApkUpdater.extractVersionFromUrl(app.lastRemoteModTag)
+            val updatedByTag = !tagVer.isNullOrBlank() && !ApkUpdater.isUpdateAvailable(installedVer, tagVer)
+            if (app.updateAvailable && updatedByTag) {
+                apps[idx] = app.copy(updateAvailable = false)
+                changed = true
+            }
+        }
+        if (changed) AppStore.save(this, apps)
+    }
+
     override fun onResume() {
         super.onResume()
         if (activeAppId == null && installingIds.isEmpty()) {
@@ -191,7 +206,9 @@ class MainActivity : AppCompatActivity() {
             var changed = false
             apps.forEachIndexed { idx, app ->
                 val installedVer = ApkUpdater.getInstalledVersion(this, app)
-                if (installedVer != null && isAppUpdated(app, installedVer) && app.updateAvailable) {
+                if (installedVer != null && app.updateAvailable &&
+                    app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName
+                ) {
                     apps[idx] = app.copy(updateAvailable = false)
                     changed = true
                 }
@@ -218,7 +235,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun isAppUpdated(app: AppSource, installedVer: String? = ApkUpdater.getInstalledVersion(this, app)): Boolean {
         if (installedVer == null) return false
-        if (app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName && !app.updateAvailable) {
+        if (app.updateAvailable) return false
+        if (app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName) {
             return true
         }
         val tagVer = ApkUpdater.extractVersionFromUrl(app.lastRemoteModTag)
@@ -512,9 +530,8 @@ class MainActivity : AppCompatActivity() {
                 val saveIdx = apps.indexOfFirst { it.id == appId }
                 if (saveIdx >= 0) {
                     val cur = apps[saveIdx]
-                    val detectedPkg = cur.packageName.ifBlank {
-                        ApkUpdater.getApkPackageName(this, dl.file).orEmpty()
-                    }
+                    val detectedPkg = ApkUpdater.getApkPackageName(this, dl.file)
+                        ?.takeIf { it.isNotBlank() } ?: cur.packageName
                     val apkVerName = ApkUpdater.getApkVersionName(this, dl.file).orEmpty()
                     val prevLabel = cur.lastRemoteModTag.ifBlank {
                         if (installedVer != null) "v$installedVer" else "New"

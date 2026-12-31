@@ -47,9 +47,8 @@ class UpdateWorker(
                     }
                     try {
                         val dl = ApkUpdater.downloadApk(applicationContext, release.apkUrl)
-                        val detectedPkg = app.packageName.ifBlank {
-                            ApkUpdater.getApkPackageName(applicationContext, dl.file).orEmpty()
-                        }
+                        val detectedPkg = ApkUpdater.getApkPackageName(applicationContext, dl.file)
+                            ?.takeIf { it.isNotBlank() } ?: app.packageName
                         val apkVerName = ApkUpdater.getApkVersionName(applicationContext, dl.file).orEmpty()
                         val prevLabel = app.lastRemoteModTag.ifBlank {
                             if (installedVer != null) "v$installedVer" else "New"
