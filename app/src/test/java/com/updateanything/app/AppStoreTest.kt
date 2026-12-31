@@ -51,7 +51,7 @@ class AppStoreTest {
             id = "snapchatpro",
             name = "Snapchat Pro",
             pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
-            packageName = "com.snapchat.android"
+            packageName = "com.snapchat.pro"
         )
         val yt = AppSource(
             id = "youtubepro",

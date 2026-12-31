@@ -143,7 +143,7 @@ object ApkUpdater {
         val pm = context.packageManager
         val candidates = when (source.id) {
             "instapro2" -> listOf(source.packageName, "com.instapro2", "com.instapro2.android", "com.instapro.two")
-            "snapchatpro" -> listOf(source.packageName, "com.snapchat.android", "com.snapchat.pro")
+            "snapchatpro" -> listOf(source.packageName, "com.snapchat.pro", "com.sammods.snapchat", "com.snapchatpro.android")
             "youtubepro" -> listOf(source.packageName, "com.youtube.pro", "com.sammods.youtube", "com.ytpro.app")
             else -> listOf(source.packageName)
         }.filter { it.isNotBlank() }.distinct()
@@ -155,16 +155,16 @@ object ApkUpdater {
             } catch (_: Exception) {
             }
         }
-        if (source.id != "instapro2" && source.id != "youtubepro") return null
+        if (source.id != "instapro2" && source.id != "youtubepro" && source.id != "snapchatpro") return null
         return try {
             val apps = pm.getInstalledApplications(0)
             apps.firstOrNull { app ->
                 val pkg = app.packageName.lowercase()
                 val label = pm.getApplicationLabel(app).toString().lowercase()
-                if (source.id == "instapro2") {
-                    pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
-                } else {
-                    pkg.contains("youtubepro") || pkg.contains("ytpro") || label.contains("youtube pro") || label.contains("youtubepro")
+                when (source.id) {
+                    "instapro2" -> pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
+                    "snapchatpro" -> pkg != "com.snapchat.android" && (pkg.contains("snapchatpro") || pkg.contains("snapchat.pro") || label.contains("snapchat pro") || label.contains("snapchatpro"))
+                    else -> pkg.contains("youtubepro") || pkg.contains("ytpro") || label.contains("youtube pro") || label.contains("youtubepro")
                 }
             }?.packageName
         } catch (_: Exception) {

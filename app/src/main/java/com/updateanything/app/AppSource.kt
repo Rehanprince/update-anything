@@ -33,7 +33,7 @@ object AppStore {
             id = "snapchatpro",
             name = "Snapchat Pro",
             pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
-            packageName = "com.snapchat.android"
+            packageName = "com.snapchat.pro"
         ),
         AppSource(
             id = "youtubepro",
@@ -75,6 +75,15 @@ object AppStore {
                 sha256 = ""
                 migrated = true
             }
+            if (id == "snapchatpro" && pkg == "com.snapchat.android") {
+                pkg = "com.snapchat.pro"
+                lastUrl = ""
+                lastVer = ""
+                modTag = ""
+                sizeBytes = 0L
+                sha256 = ""
+                migrated = true
+            }
             list.add(
                 AppSource(
                     id = id,
@@ -97,7 +106,7 @@ object AppStore {
                     id = "snapchatpro",
                     name = "Snapchat Pro",
                     pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
-                    packageName = "com.snapchat.android"
+                    packageName = "com.snapchat.pro"
                 )
             )
             migrated = true

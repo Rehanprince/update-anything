@@ -11,8 +11,9 @@
         <package android:name="com.instapro2.android" />
         <package android:name="com.instapro.two" />
         <package android:name="com.instagram.android" />
-        <package android:name="com.snapchat.android" />
         <package android:name="com.snapchat.pro" />
+        <package android:name="com.sammods.snapchat" />
+        <package android:name="com.snapchatpro.android" />
         <package android:name="com.youtube.pro" />
         <package android:name="com.sammods.youtube" />
     </queries>
