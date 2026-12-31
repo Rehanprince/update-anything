@@ -47,7 +47,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvLastChecked: TextView
     private lateinit var tvPendingTitle: TextView
-    private lateinit var tvPendingBadge: TextView
     private lateinit var bannerProgressRing: CircularProgressIndicator
     private lateinit var btnCheckAll: MaterialButton
     private lateinit var recycler: RecyclerView
@@ -91,7 +90,6 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvLastChecked = findViewById(R.id.tvLastChecked)
         tvPendingTitle = findViewById(R.id.tvPendingTitle)
-        tvPendingBadge = findViewById(R.id.tvPendingBadge)
         bannerProgressRing = findViewById(R.id.bannerProgressRing)
         btnCheckAll = findViewById(R.id.btnCheckAll)
         tabAppsContainer = findViewById(R.id.tabAppsContainer)
@@ -109,7 +107,6 @@ class MainActivity : AppCompatActivity() {
 
         btnCheckAll.setOnClickListener { queueAllUpdates() }
         findViewById<ImageButton>(R.id.btnRefresh).setOnClickListener { queueAllUpdates() }
-        findViewById<View>(R.id.cardUpdateBanner).setOnClickListener { queueAllUpdates() }
 
         findViewById<MaterialButton>(R.id.btnOpenInstallSettings).setOnClickListener {
             startActivity(
@@ -195,12 +192,6 @@ class MainActivity : AppCompatActivity() {
             pendingCount == 0 -> "All apps up to date"
             pendingCount == 1 -> "1 update pending"
             else -> "$pendingCount updates pending"
-        }
-
-        tvPendingBadge.text = when {
-            isChecking -> "Syncing"
-            pendingCount == 0 -> "Up to date"
-            else -> "$pendingCount pending"
         }
 
         if (isChecking) {
@@ -321,7 +312,6 @@ class MainActivity : AppCompatActivity() {
                         val totalLabel = ApkUpdater.formatFileSize(totalBytes)
                         bannerProgressRing.isIndeterminate = false
                         bannerProgressRing.progress = percent
-                        tvPendingBadge.text = "$percent%"
                         tvStatus.text = if (totalLabel.isNotEmpty()) {
                             "${app.name} • $doneLabel / $totalLabel"
                         } else {

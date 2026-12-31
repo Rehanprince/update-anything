@@ -35,27 +35,10 @@
                 android:id="@+id/btnRefresh"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginEnd="10dp"
                 android:background="@drawable/bg_circle_btn"
                 android:contentDescription="Refresh updates"
                 android:padding="10dp"
                 android:src="@drawable/ic_refresh" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCheckAll"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:fontFamily="sans-serif-medium"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:paddingHorizontal="16dp"
-                android:text="Update all"
-                android:textAllCaps="false"
-                android:textColor="@color/on_accent"
-                android:textSize="13sp"
-                app:backgroundTint="@color/accent_lime"
-                app:cornerRadius="19dp" />
         </LinearLayout>
 
         <!-- Apps Tab -->
@@ -74,8 +57,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:background="@drawable/bg_glass_banner"
-                android:clickable="true"
-                android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="14dp"
@@ -142,17 +123,21 @@
                         android:textSize="11.5sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/tvPendingBadge"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCheckAll"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_nav_active_pill"
+                    android:layout_height="36dp"
                     android:fontFamily="sans-serif-medium"
-                    android:paddingHorizontal="11dp"
-                    android:paddingVertical="4dp"
-                    android:text="1 pending"
-                    android:textColor="@color/accent_lime"
-                    android:textSize="11.5sp" />
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="14dp"
+                    android:text="Update all"
+                    android:textAllCaps="false"
+                    android:textColor="@color/on_accent"
+                    android:textSize="12.5sp"
+                    app:backgroundTint="@color/accent_lime"
+                    app:cornerRadius="18dp" />
             </LinearLayout>
 
             <!-- Section Title -->
