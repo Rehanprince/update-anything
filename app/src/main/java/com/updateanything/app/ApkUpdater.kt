@@ -170,7 +170,19 @@ object ApkUpdater {
         for (pkg in candidates) {
             try {
                 pm.getPackageInfo(pkg, 0)
+                if (source.id == "snapchatpro" && pkg == "com.snapchat.android" && !isSideloadedNonPlayStore(pm, pkg)) {
+                    continue
+                }
                 return pkg
+            } catch (_: Exception) {
+            }
+        }
+        if (source.id == "snapchatpro") {
+            try {
+                pm.getPackageInfo("com.snapchat.android", 0)
+                if (isSideloadedNonPlayStore(pm, "com.snapchat.android")) {
+                    return "com.snapchat.android"
+                }
             } catch (_: Exception) {
             }
         }
@@ -188,6 +200,20 @@ object ApkUpdater {
             }?.packageName
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun isSideloadedNonPlayStore(pm: PackageManager, pkg: String): Boolean {
+        return try {
+            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pm.getInstallSourceInfo(pkg).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(pkg)
+            }
+            installer != "com.android.vending"
+        } catch (_: Exception) {
+            false
         }
     }
 
