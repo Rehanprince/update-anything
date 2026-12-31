@@ -15,7 +15,8 @@ data class AppSource(
     val lastRemoteModTag: String = "",
     val lastRemoteSizeBytes: Long = 0L,
     val lastApkSha256: String = "",
-    val lastNotifiedTag: String = ""
+    val lastNotifiedTag: String = "",
+    val updateHistory: List<String> = emptyList()
 )
 
 object AppStore {
@@ -84,6 +85,13 @@ object AppStore {
                 sha256 = ""
                 migrated = true
             }
+            val histArr = obj.optJSONArray("updateHistory")
+            val history = mutableListOf<String>()
+            if (histArr != null) {
+                for (h in 0 until histArr.length()) {
+                    histArr.optString(h).takeIf { it.isNotBlank() }?.let { history.add(it) }
+                }
+            }
             list.add(
                 AppSource(
                     id = id,
@@ -96,7 +104,8 @@ object AppStore {
                     lastRemoteModTag = modTag,
                     lastRemoteSizeBytes = sizeBytes,
                     lastApkSha256 = sha256,
-                    lastNotifiedTag = obj.optString("lastNotifiedTag", "")
+                    lastNotifiedTag = obj.optString("lastNotifiedTag", ""),
+                    updateHistory = history
                 )
             )
         }
@@ -151,6 +160,7 @@ object AppStore {
                 put("lastRemoteSizeBytes", app.lastRemoteSizeBytes)
                 put("lastApkSha256", app.lastApkSha256)
                 put("lastNotifiedTag", app.lastNotifiedTag)
+                put("updateHistory", JSONArray(app.updateHistory))
             })
         }
         return arr.toString()

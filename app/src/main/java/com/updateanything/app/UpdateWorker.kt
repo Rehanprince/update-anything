@@ -48,6 +48,12 @@ class UpdateWorker(
                             ApkUpdater.getApkPackageName(applicationContext, dl.file).orEmpty()
                         }
                         val apkVerName = ApkUpdater.getApkVersionName(applicationContext, dl.file).orEmpty()
+                        val prevLabel = app.lastRemoteModTag.ifBlank {
+                            if (installedVer != null) "v$installedVer" else "New"
+                        }
+                        val newLabel = release.modTag.ifBlank { "v$apkVerName" }
+                        val entry = "$prevLabel → $newLabel"
+                        val updatedHist = (listOf(entry) + app.updateHistory).distinct().take(5)
                         apps[i] = apps[i].copy(
                             packageName = detectedPkg,
                             lastApkUrl = release.apkUrl,
@@ -56,7 +62,8 @@ class UpdateWorker(
                             lastRemoteModTag = release.modTag,
                             lastRemoteSizeBytes = dl.byteSize,
                             lastApkSha256 = dl.sha256,
-                            lastNotifiedTag = release.modTag
+                            lastNotifiedTag = release.modTag,
+                            updateHistory = updatedHist
                         )
                         changed = true
                         notifyUpdateReady(app.name, release.modTag, dl.file)

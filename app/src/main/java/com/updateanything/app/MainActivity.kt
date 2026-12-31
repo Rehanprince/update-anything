@@ -56,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navApps: LinearLayout
     private lateinit var navSettings: LinearLayout
     private lateinit var tvInstallPermStatus: TextView
+    private lateinit var historySection: LinearLayout
+    private lateinit var tvUpdateHistory: TextView
 
     private val executor = Executors.newSingleThreadExecutor()
     private val inFlightJobs = ConcurrentHashMap<String, ApkUpdater.DownloadCancellation>()
@@ -97,6 +99,8 @@ class MainActivity : AppCompatActivity() {
         navApps = findViewById(R.id.navApps)
         navSettings = findViewById(R.id.navSettings)
         tvInstallPermStatus = findViewById(R.id.tvInstallPermStatus)
+        historySection = findViewById(R.id.historySection)
+        tvUpdateHistory = findViewById(R.id.tvUpdateHistory)
 
         apps = AppStore.load(this)
 
@@ -220,8 +224,18 @@ class MainActivity : AppCompatActivity() {
             tvStatus.text = if (pendingCount == 0) {
                 "Auto-checks every 15m"
             } else {
-                "Tap to download & install latest"
+                "Tap Update to install latest"
             }
+        }
+
+        val allHistory = apps.flatMap { app ->
+            app.updateHistory.map { entry -> "${app.name}  •  $entry" }
+        }.take(6)
+        if (allHistory.isNotEmpty()) {
+            historySection.visibility = View.VISIBLE
+            tvUpdateHistory.text = allHistory.joinToString("\n")
+        } else {
+            historySection.visibility = View.GONE
         }
     }
 
@@ -337,6 +351,12 @@ class MainActivity : AppCompatActivity() {
                     ApkUpdater.getApkPackageName(this, dl.file).orEmpty()
                 }
                 val apkVerName = ApkUpdater.getApkVersionName(this, dl.file).orEmpty()
+                val prevLabel = app.lastRemoteModTag.ifBlank {
+                    if (installedVer != null) "v$installedVer" else "New"
+                }
+                val newLabel = release.modTag.ifBlank { "v$apkVerName" }
+                val histEntry = "$prevLabel → $newLabel"
+                val updatedHist = (listOf(histEntry) + app.updateHistory).distinct().take(5)
                 apps[position] = app.copy(
                     packageName = detectedPkg,
                     lastApkUrl = release.apkUrl,
@@ -344,7 +364,9 @@ class MainActivity : AppCompatActivity() {
                     lastCheckedAtMs = now,
                     lastRemoteModTag = release.modTag,
                     lastRemoteSizeBytes = dl.byteSize,
-                    lastApkSha256 = dl.sha256
+                    lastApkSha256 = dl.sha256,
+                    lastNotifiedTag = release.modTag,
+                    updateHistory = updatedHist
                 )
                 AppStore.save(this, apps)
                 inFlightJobs.remove(app.id)
@@ -459,9 +481,14 @@ class MainActivity : AppCompatActivity() {
             val expanded = expandedIds.contains(app.id)
             holder.tvDetails.visibility = if (expanded) View.VISIBLE else View.GONE
             holder.btnChevron.rotation = if (expanded) 180f else 0f
-            val fileLabel = if (app.lastApkUrl.isNotBlank()) ApkUpdater.extractFileNameFromUrl(app.lastApkUrl) else "Pending check"
-            val shaLabel = if (app.lastApkSha256.isNotBlank()) app.lastApkSha256.take(16) + "…" else "Not verified yet"
-            holder.tvDetails.text = "File: $fileLabel\nSHA-256: $shaLabel"
+            val curVerText = if (installedVer != null) "v$installedVer" else "Not installed"
+            val latestVerText = app.lastRemoteModTag.ifBlank { "Tap Update to check" }
+            val lastChange = app.updateHistory.firstOrNull()
+            holder.tvDetails.text = if (lastChange != null) {
+                "Installed: $curVerText\nLatest: $latestVerText\nHistory: $lastChange"
+            } else {
+                "Installed: $curVerText\nLatest: $latestVerText"
+            }
 
             holder.btnChevron.setOnClickListener {
                 if (expandedIds.contains(app.id)) {
