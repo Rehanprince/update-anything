@@ -34,7 +34,7 @@ object AppStore {
         AppSource(
             id = "snapchatpro",
             name = "Snapchat Pro",
-            pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
+            pageUrl = "https://www.apkchat.pro",
             packageName = "com.snapchat.pro"
         ),
         AppSource(
@@ -77,8 +77,9 @@ object AppStore {
                 sha256 = ""
                 migrated = true
             }
-            if (id == "snapchatpro" && pkg == "com.snapchat.android") {
-                pkg = "com.snapchat.pro"
+            if (id == "snapchatpro" && (pkg == "com.snapchat.android" || pageUrl.contains("apps2app.com") || pageUrl.contains("apkchatpro.com"))) {
+                pageUrl = "https://www.apkchat.pro"
+                if (pkg == "com.snapchat.android" || pkg.isBlank()) pkg = "com.snapchat.pro"
                 lastUrl = ""
                 lastVer = ""
                 modTag = ""
@@ -116,7 +117,7 @@ object AppStore {
                 AppSource(
                     id = "snapchatpro",
                     name = "Snapchat Pro",
-                    pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
+                    pageUrl = "https://www.apkchat.pro",
                     packageName = "com.snapchat.pro"
                 )
             )

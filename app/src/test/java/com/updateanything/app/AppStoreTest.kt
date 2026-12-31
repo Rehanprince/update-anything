@@ -50,7 +50,7 @@ class AppStoreTest {
         val snap = AppSource(
             id = "snapchatpro",
             name = "Snapchat Pro",
-            pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
+            pageUrl = "https://www.apkchat.pro",
             packageName = "com.snapchat.pro"
         )
         val yt = AppSource(
@@ -69,5 +69,28 @@ class AppStoreTest {
         val (decoded, migrated) = AppStore.parseJsonWithMigration(encoded)
         assertFalse(migrated)
         assertEquals(listOf(insta, snap, yt, selfApp), decoded)
+    }
+
+    @Test
+    fun parseJsonMigratesLegacySnapchatProSourcesToApkchatPro() {
+        val legacyJson = """
+            [
+              {
+                "id": "snapchatpro",
+                "name": "Snapchat Pro",
+                "pageUrl": "https://apps2app.com/snapchat-pro-apk/download/",
+                "packageName": "com.snapchat.pro",
+                "lastApkUrl": "https://files.modapkdl.com/old.apk",
+                "lastRemoteModTag": "v27"
+              }
+            ]
+        """.trimIndent()
+
+        val (list, migrated) = AppStore.parseJsonWithMigration(legacyJson)
+        assertTrue(migrated)
+        val snap = list.first { it.id == "snapchatpro" }
+        assertEquals("https://www.apkchat.pro", snap.pageUrl)
+        assertEquals("com.snapchat.pro", snap.packageName)
+        assertEquals("", snap.lastApkUrl)
     }
 }

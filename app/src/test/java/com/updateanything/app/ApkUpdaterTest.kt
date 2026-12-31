@@ -116,5 +116,21 @@ class ApkUpdaterTest {
             ApkUpdater.extractMediaFirePageUrl(html, "https://www.youtubepro.app/")
         )
     }
+
+    @Test
+    fun extractSnapchatProMediaFireUrlFromApkchatPro() {
+        val html = """
+            <a href="https://do.fantastindents.com/i3S0WZ3T3r6/131046,https://www.mediafire.com/file/5octjdwea6cpv1f/Snapchat+Pro+V27+By.SamMods.apk/file" rel="noopener noreferrer">Download Now Link 1</a>
+        """.trimIndent()
+        val mfUrl = ApkUpdater.extractMediaFirePageUrl(html, "https://www.apkchat.pro")
+        assertEquals(
+            "https://www.mediafire.com/file/5octjdwea6cpv1f/Snapchat+Pro+V27+By.SamMods.apk/file",
+            mfUrl
+        )
+        assertEquals(
+            "v27",
+            ApkUpdater.extractModTag("https://download2388.mediafire.com/tok/5octjdwea6cpv1f/Snapchat+Pro+V27+By.SamMods.apk")
+        )
+    }
 }
 
