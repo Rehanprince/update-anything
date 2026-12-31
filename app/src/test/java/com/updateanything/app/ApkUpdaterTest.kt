@@ -105,5 +105,16 @@ class ApkUpdaterTest {
         assertEquals("UpdateAnything.apk", rel.fileName)
         assertEquals(6700000L, rel.contentLengthBytes)
     }
+
+    @Test
+    fun extractYoutubeProMediaFireUrl() {
+        val html = """
+            <a href="https://do.fantastindents.com/i3S0WZ3T3r6/131046,https://www.mediafire.com/file/9hfpln9oduigb9q/YouTube_V65+By.SamMods+.apk/file">Download Now Link 1</a>
+        """.trimIndent()
+        assertEquals(
+            "https://www.mediafire.com/file/9hfpln9oduigb9q/YouTube_V65+By.SamMods+.apk/file",
+            ApkUpdater.extractMediaFirePageUrl(html, "https://www.youtubepro.app/")
+        )
+    }
 }
 

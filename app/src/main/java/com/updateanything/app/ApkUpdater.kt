@@ -20,6 +20,14 @@ object ApkUpdater {
         """https?://(?:www\.)?mediafire\.com/file[^"'\s<>,]*InstaPro2[^"'\s<>,]*/file""",
         RegexOption.IGNORE_CASE
     )
+    private val MEDIAFIRE_YOUTUBE_REGEX = Regex(
+        """https?://(?:www\.)?mediafire\.com/file[^"'\s<>,]*YouTube[^"'\s<>,]*/file""",
+        RegexOption.IGNORE_CASE
+    )
+    private val MEDIAFIRE_GENERIC_REGEX = Regex(
+        """https?://(?:www\.)?mediafire\.com/file[^"'\s<>,]+\.apk/file""",
+        RegexOption.IGNORE_CASE
+    )
     private val MEDIAFIRE_DIRECT_REGEX = Regex(
         """https?://download\d+\.mediafire\.com/[^"'\s<>]+\.apk""",
         RegexOption.IGNORE_CASE
@@ -53,8 +61,17 @@ object ApkUpdater {
         }
     }
 
-    fun extractMediaFirePageUrl(html: String): String? =
-        MEDIAFIRE_INSTAPRO2_REGEX.find(html)?.value
+    fun extractMediaFirePageUrl(html: String, pageUrl: String = ""): String? {
+        if (pageUrl.contains("youtubepro", ignoreCase = true)) {
+            return MEDIAFIRE_YOUTUBE_REGEX.find(html)?.value ?: MEDIAFIRE_GENERIC_REGEX.find(html)?.value
+        }
+        if (pageUrl.contains("instamod", ignoreCase = true)) {
+            return MEDIAFIRE_INSTAPRO2_REGEX.find(html)?.value
+        }
+        return MEDIAFIRE_INSTAPRO2_REGEX.find(html)?.value
+            ?: MEDIAFIRE_YOUTUBE_REGEX.find(html)?.value
+            ?: MEDIAFIRE_GENERIC_REGEX.find(html)?.value
+    }
 
     fun extractMediaFireDirectUrl(html: String): String? =
         MEDIAFIRE_DIRECT_REGEX.find(html)?.value
@@ -127,6 +144,7 @@ object ApkUpdater {
         val candidates = when (source.id) {
             "instapro2" -> listOf(source.packageName, "com.instapro2", "com.instapro2.android", "com.instapro.two")
             "snapchatpro" -> listOf(source.packageName, "com.snapchat.android", "com.snapchat.pro")
+            "youtubepro" -> listOf(source.packageName, "com.youtube.pro", "com.sammods.youtube", "com.ytpro.app")
             else -> listOf(source.packageName)
         }.filter { it.isNotBlank() }.distinct()
 
@@ -137,13 +155,17 @@ object ApkUpdater {
             } catch (_: Exception) {
             }
         }
-        if (source.id != "instapro2") return null
+        if (source.id != "instapro2" && source.id != "youtubepro") return null
         return try {
             val apps = pm.getInstalledApplications(0)
             apps.firstOrNull { app ->
                 val pkg = app.packageName.lowercase()
                 val label = pm.getApplicationLabel(app).toString().lowercase()
-                pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
+                if (source.id == "instapro2") {
+                    pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
+                } else {
+                    pkg.contains("youtubepro") || pkg.contains("ytpro") || label.contains("youtube pro") || label.contains("youtubepro")
+                }
             }?.packageName
         } catch (_: Exception) {
             null
@@ -247,7 +269,7 @@ object ApkUpdater {
             return extractGitHubRelease(jsonStr)
         }
         val html = fetchHtml(pageUrl)
-        val mfPage = extractMediaFirePageUrl(html)
+        val mfPage = extractMediaFirePageUrl(html, pageUrl)
         val apkUrl = if (mfPage != null) {
             val mfHtml = fetchHtml(mfPage)
             extractMediaFireDirectUrl(mfHtml) ?: extractDirectApkUrl(html)

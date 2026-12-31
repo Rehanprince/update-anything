@@ -36,6 +36,12 @@ object AppStore {
             packageName = "com.snapchat.android"
         ),
         AppSource(
+            id = "youtubepro",
+            name = "YouTube Pro",
+            pageUrl = "https://www.youtubepro.app/",
+            packageName = "com.youtube.pro"
+        ),
+        AppSource(
             id = "updateanything",
             name = "Update Anything",
             pageUrl = "https://api.github.com/repos/Rehanprince/update-anything/releases/latest",
@@ -92,6 +98,17 @@ object AppStore {
                     name = "Snapchat Pro",
                     pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
                     packageName = "com.snapchat.android"
+                )
+            )
+            migrated = true
+        }
+        if (list.none { it.id == "youtubepro" }) {
+            list.add(
+                AppSource(
+                    id = "youtubepro",
+                    name = "YouTube Pro",
+                    pageUrl = "https://www.youtubepro.app/",
+                    packageName = "com.youtube.pro"
                 )
             )
             migrated = true

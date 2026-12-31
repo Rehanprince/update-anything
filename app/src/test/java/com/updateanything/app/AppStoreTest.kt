@@ -8,7 +8,7 @@ import org.junit.Test
 class AppStoreTest {
 
     @Test
-    fun parseJsonMigratesLegacyInstaPro1EntryAndAddsSnapchatAndSelfUpdate() {
+    fun parseJsonMigratesLegacyInstaPro1EntryAndAddsAllDefaults() {
         val legacyJson = """
             [
               {
@@ -24,13 +24,13 @@ class AppStoreTest {
 
         val (list, migrated) = AppStore.parseJsonWithMigration(legacyJson)
         assertTrue(migrated)
-        assertEquals(3, list.size)
+        assertEquals(4, list.size)
         assertEquals("InstaPro 2", list[0].name)
         assertEquals("https://www.instamod.app/", list[0].pageUrl)
         assertEquals("com.instapro2", list[0].packageName)
         assertEquals("snapchatpro", list[1].id)
-        assertEquals("updateanything", list[2].id)
-        assertEquals("com.updateanything.app", list[2].packageName)
+        assertEquals("youtubepro", list[2].id)
+        assertEquals("updateanything", list[3].id)
     }
 
     @Test
@@ -53,15 +53,21 @@ class AppStoreTest {
             pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
             packageName = "com.snapchat.android"
         )
+        val yt = AppSource(
+            id = "youtubepro",
+            name = "YouTube Pro",
+            pageUrl = "https://www.youtubepro.app/",
+            packageName = "com.youtube.pro"
+        )
         val selfApp = AppSource(
             id = "updateanything",
             name = "Update Anything",
             pageUrl = "https://api.github.com/repos/Rehanprince/update-anything/releases/latest",
             packageName = "com.updateanything.app"
         )
-        val encoded = AppStore.toJsonString(listOf(insta, snap, selfApp))
+        val encoded = AppStore.toJsonString(listOf(insta, snap, yt, selfApp))
         val (decoded, migrated) = AppStore.parseJsonWithMigration(encoded)
         assertFalse(migrated)
-        assertEquals(listOf(insta, snap, selfApp), decoded)
+        assertEquals(listOf(insta, snap, yt, selfApp), decoded)
     }
 }
