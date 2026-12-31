@@ -149,12 +149,14 @@ object ApkUpdater {
         if (installedVer == null) return true
         val remoteVer = extractVersionFromUrl(release.apkUrl) ?: extractVersionFromUrl(release.modTag)
         if (!isUpdateAvailable(installedVer, remoteVer)) return false
-        val savedFile = if (app.lastApkUrl.isNotBlank()) extractFileNameFromUrl(app.lastApkUrl) else ""
         val modChanged = app.lastRemoteModTag.isNotBlank() && app.lastRemoteModTag != release.modTag
         if (modChanged) return true
+        val sameModTag = app.lastRemoteModTag.isNotBlank() && app.lastRemoteModTag == release.modTag
+        if (sameModTag && !app.updateAvailable) return false
+        val savedFile = if (app.lastApkUrl.isNotBlank()) extractFileNameFromUrl(app.lastApkUrl) else ""
         val sameInstalledApk = app.lastApkVersionName.isNotBlank() &&
             installedVer == app.lastApkVersionName &&
-            release.fileName == savedFile
+            (release.fileName == savedFile || sameModTag)
         return !sameInstalledApk
     }
 
@@ -243,11 +245,16 @@ object ApkUpdater {
     }
 
     fun getAppIcon(context: Context, source: AppSource): Drawable? {
+        val pm = context.packageManager
         val resolved = resolvePackage(context, source) ?: return null
         return try {
-            context.packageManager.getApplicationIcon(resolved)
+            pm.getApplicationIcon(resolved)
         } catch (_: Exception) {
-            null
+            try {
+                pm.getLaunchIntentForPackage(resolved)?.let { pm.getActivityIcon(it) }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 

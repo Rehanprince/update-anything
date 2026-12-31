@@ -439,7 +439,11 @@ class MainActivity : AppCompatActivity() {
             if (idx >= 0) {
                 val app = apps[idx]
                 ApkUpdater.cancelNotification(this, app.name)
-                apps[idx] = app.copy(updateAvailable = false)
+                val freshVer = ApkUpdater.getInstalledVersion(this, app) ?: app.lastApkVersionName
+                apps[idx] = app.copy(
+                    lastApkVersionName = freshVer,
+                    updateAvailable = false
+                )
                 AppStore.save(this, apps)
                 tvStatus.text = "${app.name} updated!"
             }
