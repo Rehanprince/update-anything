@@ -515,25 +515,35 @@ class MainActivity : AppCompatActivity() {
 
                 val dl = ApkUpdater.downloadApk(this, release.apkUrl, cancellation) { percent, doneBytes, totalBytes ->
                     runOnUiThread {
-                        val doneLabel = ApkUpdater.formatFileSize(doneBytes)
+                        val doneLabel = ApkUpdater.formatFileSize(doneBytes).ifEmpty { "0 MB" }
                         val totalLabel = ApkUpdater.formatFileSize(totalBytes)
-                        bannerProgressRing.isIndeterminate = false
-                        bannerProgressRing.progress = percent
-                        tvStatus.text = if (totalLabel.isNotEmpty()) {
-                            "${app.name} • $doneLabel / $totalLabel"
+                        if (percent >= 0) {
+                            bannerProgressRing.isIndeterminate = false
+                            bannerProgressRing.progress = percent
+                            tvStatus.text = if (totalLabel.isNotEmpty()) {
+                                "${app.name} • $doneLabel / $totalLabel"
+                            } else {
+                                "Downloading ${app.name} ($percent%)"
+                            }
                         } else {
-                            "Downloading ${app.name} ($percent%)"
+                            bannerProgressRing.isIndeterminate = true
+                            tvStatus.text = "Downloading ${app.name} • $doneLabel"
                         }
                         val dispPos = displayedApps.indexOfFirst { it.id == appId }
                         val vh = if (dispPos >= 0) recycler.findViewHolderForAdapterPosition(dispPos) as? AppAdapter.VH else null
                         vh?.let {
                             it.progressRing.visibility = View.VISIBLE
-                            it.progressRing.isIndeterminate = false
-                            it.progressRing.progress = percent
-                            it.tvLast.text = if (totalLabel.isNotEmpty()) {
-                                "$totalLabel • Downloading ($percent%)"
+                            if (percent >= 0) {
+                                it.progressRing.isIndeterminate = false
+                                it.progressRing.progress = percent
+                                it.tvLast.text = if (totalLabel.isNotEmpty()) {
+                                    "$totalLabel • Downloading ($percent%)"
+                                } else {
+                                    "Downloading ($percent%)"
+                                }
                             } else {
-                                "Downloading ($percent%)"
+                                it.progressRing.isIndeterminate = true
+                                it.tvLast.text = "Downloading ($doneLabel)"
                             }
                             it.btnUpdate.text = "Cancel"
                         }

@@ -182,7 +182,7 @@ object ApkUpdater {
                 val label = pm.getApplicationLabel(app).toString().lowercase()
                 when (source.id) {
                     "instapro2" -> pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
-                    "snapchatpro" -> pkg != "com.snapchat.android" && (pkg.contains("snapchatpro") || pkg.contains("snapchat.pro") || label.contains("snapchat pro") || label.contains("snapchatpro"))
+                    "snapchatpro" -> label.contains("snapchat pro") || label.contains("snapchatpro") || (pkg != "com.snapchat.android" && (pkg.contains("snapchatpro") || pkg.contains("snapchat.pro")))
                     else -> pkg.contains("youtubepro") || pkg.contains("ytpro") || label.contains("youtube pro") || label.contains("youtubepro")
                 }
             }?.packageName
@@ -372,6 +372,7 @@ object ApkUpdater {
             if (cancellation?.cancelled?.get() == true) throw CancelledException()
             totalBytes = conn.contentLengthLong
             var lastPercent = -1
+            var lastReportedBytes = 0L
             val buffer = ByteArray(65536)
 
             conn.inputStream.use { input ->
@@ -385,11 +386,16 @@ object ApkUpdater {
                         output.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         downloadedBytes += read
-                        if (totalBytes > 0 && onProgress != null) {
-                            val percent = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(percent, downloadedBytes, totalBytes)
+                        if (onProgress != null) {
+                            if (totalBytes > 0) {
+                                val percent = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress(percent, downloadedBytes, totalBytes)
+                                }
+                            } else if (downloadedBytes - lastReportedBytes >= 524288L) {
+                                lastReportedBytes = downloadedBytes
+                                onProgress(-1, downloadedBytes, -1L)
                             }
                         }
                     }
