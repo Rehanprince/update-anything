@@ -1,0 +1,152 @@
+package com.updateanything.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class AppSource(
+    val id: String,
+    val name: String,
+    val pageUrl: String,
+    val packageName: String = "",
+    val lastApkUrl: String = "",
+    val lastApkVersionName: String = "",
+    val lastCheckedAtMs: Long = 0L,
+    val lastRemoteModTag: String = "",
+    val lastRemoteSizeBytes: Long = 0L,
+    val lastApkSha256: String = "",
+    val lastNotifiedTag: String = ""
+)
+
+object AppStore {
+    private const val PREFS = "update_anything_prefs"
+    private const val KEY_APPS = "apps_json"
+
+    fun defaultSources(): MutableList<AppSource> = mutableListOf(
+        AppSource(
+            id = "instapro2",
+            name = "InstaPro 2",
+            pageUrl = "https://www.instamod.app/",
+            packageName = "com.instapro2"
+        ),
+        AppSource(
+            id = "snapchatpro",
+            name = "Snapchat Pro",
+            pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
+            packageName = "com.snapchat.android"
+        ),
+        AppSource(
+            id = "updateanything",
+            name = "Update Anything",
+            pageUrl = "https://api.github.com/repos/Rehanprince/update-anything/releases/latest",
+            packageName = "com.updateanything.app"
+        )
+    )
+
+    fun parseJsonWithMigration(raw: String): Pair<MutableList<AppSource>, Boolean> {
+        val arr = JSONArray(raw)
+        val list = mutableListOf<AppSource>()
+        var migrated = false
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val id = obj.getString("id")
+            var pageUrl = obj.getString("pageUrl")
+            var pkg = obj.optString("packageName", "")
+            var lastUrl = obj.optString("lastApkUrl", "")
+            var lastVer = obj.optString("lastApkVersionName", "")
+            var modTag = obj.optString("lastRemoteModTag", "")
+            var sizeBytes = obj.optLong("lastRemoteSizeBytes", 0L)
+            var sha256 = obj.optString("lastApkSha256", "")
+            val checkedAt = obj.optLong("lastCheckedAtMs", 0L)
+
+            if (id == "instapro2" && (pageUrl.contains("instapro2apk.in") || pageUrl.contains("instmod.com") || pkg == "com.instapro.android")) {
+                pageUrl = "https://www.instamod.app/"
+                pkg = "com.instapro2"
+                lastUrl = ""
+                lastVer = ""
+                modTag = ""
+                sizeBytes = 0L
+                sha256 = ""
+                migrated = true
+            }
+            list.add(
+                AppSource(
+                    id = id,
+                    name = if (id == "instapro2") "InstaPro 2" else obj.getString("name"),
+                    pageUrl = pageUrl,
+                    packageName = pkg,
+                    lastApkUrl = lastUrl,
+                    lastApkVersionName = lastVer,
+                    lastCheckedAtMs = checkedAt,
+                    lastRemoteModTag = modTag,
+                    lastRemoteSizeBytes = sizeBytes,
+                    lastApkSha256 = sha256,
+                    lastNotifiedTag = obj.optString("lastNotifiedTag", "")
+                )
+            )
+        }
+        if (list.none { it.id == "snapchatpro" }) {
+            list.add(
+                AppSource(
+                    id = "snapchatpro",
+                    name = "Snapchat Pro",
+                    pageUrl = "https://apps2app.com/snapchat-pro-apk/download/",
+                    packageName = "com.snapchat.android"
+                )
+            )
+            migrated = true
+        }
+        if (list.none { it.id == "updateanything" }) {
+            list.add(
+                AppSource(
+                    id = "updateanything",
+                    name = "Update Anything",
+                    pageUrl = "https://api.github.com/repos/Rehanprince/update-anything/releases/latest",
+                    packageName = "com.updateanything.app"
+                )
+            )
+            migrated = true
+        }
+        return list to migrated
+    }
+
+    fun toJsonString(apps: List<AppSource>): String {
+        val arr = JSONArray()
+        for (app in apps) {
+            arr.put(JSONObject().apply {
+                put("id", app.id)
+                put("name", app.name)
+                put("pageUrl", app.pageUrl)
+                put("packageName", app.packageName)
+                put("lastApkUrl", app.lastApkUrl)
+                put("lastApkVersionName", app.lastApkVersionName)
+                put("lastCheckedAtMs", app.lastCheckedAtMs)
+                put("lastRemoteModTag", app.lastRemoteModTag)
+                put("lastRemoteSizeBytes", app.lastRemoteSizeBytes)
+                put("lastApkSha256", app.lastApkSha256)
+                put("lastNotifiedTag", app.lastNotifiedTag)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun load(context: Context): MutableList<AppSource> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_APPS, null)
+        if (raw == null) {
+            val defaults = defaultSources()
+            save(context, defaults)
+            return defaults
+        }
+        val (list, migrated) = parseJsonWithMigration(raw)
+        if (migrated) save(context, list)
+        return list
+    }
+
+    fun save(context: Context, apps: List<AppSource>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_APPS, toJsonString(apps))
+            .apply()
+    }
+}

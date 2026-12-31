@@ -1,0 +1,375 @@
+package com.updateanything.app
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Drawable
+import android.os.Environment
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+
+object ApkUpdater {
+    private val APK_REGEX = Regex("""https?://[^"'<>]+\.apk""", RegexOption.IGNORE_CASE)
+    private val MEDIAFIRE_INSTAPRO2_REGEX = Regex(
+        """https?://(?:www\.)?mediafire\.com/file[^"'\s<>,]*InstaPro2[^"'\s<>,]*/file""",
+        RegexOption.IGNORE_CASE
+    )
+    private val MEDIAFIRE_DIRECT_REGEX = Regex(
+        """https?://download\d+\.mediafire\.com/[^"'\s<>]+\.apk""",
+        RegexOption.IGNORE_CASE
+    )
+    private val VERSION_REGEX = Regex("""v(\d+(?:\.\d+)*)""", RegexOption.IGNORE_CASE)
+
+    data class RemoteRelease(
+        val apkUrl: String,
+        val fileName: String,
+        val modTag: String,
+        val contentLengthBytes: Long
+    )
+
+    data class DownloadResult(
+        val file: File,
+        val sha256: String,
+        val byteSize: Long
+    )
+
+    class DownloadCancellation {
+        val cancelled = AtomicBoolean(false)
+        @Volatile
+        var activeConnection: HttpURLConnection? = null
+
+        fun cancel() {
+            cancelled.set(true)
+            try {
+                activeConnection?.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun extractMediaFirePageUrl(html: String): String? =
+        MEDIAFIRE_INSTAPRO2_REGEX.find(html)?.value
+
+    fun extractMediaFireDirectUrl(html: String): String? =
+        MEDIAFIRE_DIRECT_REGEX.find(html)?.value
+
+    fun extractDirectApkUrl(html: String): String? =
+        APK_REGEX.find(html)?.value?.trim()?.replace(" ", "%20")
+
+    fun extractFileNameFromUrl(apkUrl: String): String {
+        val clean = apkUrl.substringBefore('?').substringBefore('#')
+        val segment = clean.substringAfterLast('/')
+        return segment.ifBlank { "update.apk" }
+    }
+
+    fun extractVersionFromUrl(apkUrl: String): String? {
+        val fileName = extractFileNameFromUrl(apkUrl)
+        return VERSION_REGEX.find(fileName)?.groupValues?.getOrNull(1)
+    }
+
+    fun extractModTag(apkUrl: String): String {
+        val ver = extractVersionFromUrl(apkUrl)
+        return if (!ver.isNullOrBlank()) "v$ver" else extractFileNameFromUrl(apkUrl)
+    }
+
+    fun isValidZipHeader(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() &&
+            bytes[3] == 0x04.toByte()
+
+    fun formatFileSize(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 10.0) "${mb.toInt()} MB" else String.format("%.1f MB", mb)
+    }
+
+    fun isUpdateAvailable(installedVersion: String?, remoteVersion: String?): Boolean {
+        if (installedVersion.isNullOrBlank() || remoteVersion.isNullOrBlank()) return true
+        val instParts = installedVersion.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val remParts = remoteVersion.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        // Modded apps (e.g. InstaPro 2) use base Instagram versionName (453.x) while APK URL uses mod version (16.25)
+        if ((instParts.firstOrNull() ?: 0) >= 100 && (remParts.firstOrNull() ?: 0) < 100) {
+            return true
+        }
+        val maxLen = maxOf(instParts.size, remParts.size)
+        for (i in 0 until maxLen) {
+            val a = instParts.getOrElse(i) { 0 }
+            val b = remParts.getOrElse(i) { 0 }
+            if (b > a) return true
+            if (b < a) return false
+        }
+        return false
+    }
+
+    fun hasPendingUpdate(app: AppSource, installedVer: String?, release: RemoteRelease): Boolean {
+        if (installedVer == null) return true
+        val remoteVer = extractVersionFromUrl(release.apkUrl) ?: extractVersionFromUrl(release.modTag)
+        if (!isUpdateAvailable(installedVer, remoteVer)) return false
+        val savedFile = if (app.lastApkUrl.isNotBlank()) extractFileNameFromUrl(app.lastApkUrl) else ""
+        val modChanged = app.lastRemoteModTag.isNotBlank() && app.lastRemoteModTag != release.modTag
+        if (modChanged) return true
+        val sameInstalledApk = app.lastApkVersionName.isNotBlank() &&
+            installedVer == app.lastApkVersionName &&
+            release.fileName == savedFile
+        return !sameInstalledApk
+    }
+
+    private fun resolvePackage(context: Context, source: AppSource): String? {
+        val pm = context.packageManager
+        val candidates = when (source.id) {
+            "instapro2" -> listOf(source.packageName, "com.instapro2", "com.instapro2.android", "com.instapro.two")
+            "snapchatpro" -> listOf(source.packageName, "com.snapchat.android", "com.snapchat.pro")
+            else -> listOf(source.packageName)
+        }.filter { it.isNotBlank() }.distinct()
+
+        for (pkg in candidates) {
+            try {
+                pm.getPackageInfo(pkg, 0)
+                return pkg
+            } catch (_: Exception) {
+            }
+        }
+        if (source.id != "instapro2") return null
+        return try {
+            val apps = pm.getInstalledApplications(0)
+            apps.firstOrNull { app ->
+                val pkg = app.packageName.lowercase()
+                val label = pm.getApplicationLabel(app).toString().lowercase()
+                pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
+            }?.packageName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getInstalledVersion(context: Context, source: AppSource): String? {
+        val resolved = resolvePackage(context, source) ?: return null
+        return try {
+            context.packageManager.getPackageInfo(resolved, 0).versionName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getApkPackageName(context: Context, apkFile: File): String? {
+        return try {
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.packageName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getApkVersionName(context: Context, apkFile: File): String? {
+        return try {
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.versionName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getAppIcon(context: Context, source: AppSource): Drawable? {
+        val resolved = resolvePackage(context, source) ?: return null
+        return try {
+            context.packageManager.getApplicationIcon(resolved)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchHtml(url: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        }
+        return try {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun probeContentLength(url: String): Long {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        }
+        return try {
+            conn.contentLengthLong
+        } catch (_: Exception) {
+            -1L
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun extractGitHubRelease(jsonStr: String): RemoteRelease? {
+        return try {
+            val obj = org.json.JSONObject(jsonStr)
+            val tag = obj.optString("tag_name", "").trim()
+            val assets = obj.optJSONArray("assets") ?: return null
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                val url = asset.optString("browser_download_url", "")
+                if (url.endsWith(".apk", ignoreCase = true)) {
+                    val fileName = asset.optString("name", extractFileNameFromUrl(url))
+                    val size = asset.optLong("size", -1L)
+                    val modTag = tag.ifBlank { extractModTag(url) }
+                    return RemoteRelease(
+                        apkUrl = url,
+                        fileName = fileName,
+                        modTag = modTag,
+                        contentLengthBytes = size
+                    )
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun resolveRemoteRelease(pageUrl: String): RemoteRelease? {
+        if (pageUrl.contains("api.github.com/repos/")) {
+            val jsonStr = fetchHtml(pageUrl)
+            return extractGitHubRelease(jsonStr)
+        }
+        val html = fetchHtml(pageUrl)
+        val mfPage = extractMediaFirePageUrl(html)
+        val apkUrl = if (mfPage != null) {
+            val mfHtml = fetchHtml(mfPage)
+            extractMediaFireDirectUrl(mfHtml) ?: extractDirectApkUrl(html)
+        } else {
+            extractDirectApkUrl(html)
+        } ?: return null
+
+        val fileName = extractFileNameFromUrl(apkUrl)
+        val modTag = extractModTag(apkUrl)
+        val sizeBytes = probeContentLength(apkUrl)
+        return RemoteRelease(
+            apkUrl = apkUrl,
+            fileName = fileName,
+            modTag = modTag,
+            contentLengthBytes = sizeBytes
+        )
+    }
+
+    fun downloadApk(
+        context: Context,
+        apkUrl: String,
+        cancellation: DownloadCancellation? = null,
+        onProgress: ((Int, Long, Long) -> Unit)? = null
+    ): DownloadResult {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: throw IllegalStateException("Downloads dir unavailable")
+        if (!dir.exists()) dir.mkdirs()
+
+        val rawName = extractFileNameFromUrl(apkUrl)
+        val fileName = if (rawName.endsWith(".apk", ignoreCase = true)) rawName else "update_${System.currentTimeMillis()}.apk"
+        val outFile = File(dir, fileName)
+        val partFile = File(dir, "$fileName.part")
+
+        dir.listFiles()?.forEach { existing ->
+            if (existing.name.endsWith(".part") || (existing.name.endsWith(".apk") && existing.name != fileName)) {
+                existing.delete()
+            }
+        }
+        if (partFile.exists()) partFile.delete()
+
+        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        }
+        cancellation?.activeConnection = conn
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        var downloadedBytes = 0L
+        var totalBytes = -1L
+
+        try {
+            if (cancellation?.cancelled?.get() == true) throw CancelledException()
+            totalBytes = conn.contentLengthLong
+            var lastPercent = -1
+            val buffer = ByteArray(65536)
+
+            conn.inputStream.use { input ->
+                FileOutputStream(partFile).use { output ->
+                    while (true) {
+                        if (cancellation?.cancelled?.get() == true) {
+                            throw CancelledException()
+                        }
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        downloadedBytes += read
+                        if (totalBytes > 0 && onProgress != null) {
+                            val percent = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onProgress(percent, downloadedBytes, totalBytes)
+                            }
+                        }
+                    }
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+
+            val header = ByteArray(4)
+            val headerRead = FileInputStream(partFile).use { it.read(header) }
+            if (headerRead < 4 || !isValidZipHeader(header)) {
+                throw IOException("Downloaded file is not a valid APK/ZIP archive")
+            }
+
+            if (outFile.exists()) outFile.delete()
+            if (!partFile.renameTo(outFile)) {
+                throw IOException("Failed to finalize downloaded APK")
+            }
+        } catch (t: Throwable) {
+            partFile.delete()
+            if (cancellation?.cancelled?.get() == true) {
+                throw CancelledException()
+            }
+            throw t
+        } finally {
+            cancellation?.activeConnection = null
+            conn.disconnect()
+        }
+
+        val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
+        return DownloadResult(
+            file = outFile,
+            sha256 = shaHex,
+            byteSize = downloadedBytes
+        )
+    }
+
+    fun installIntent(context: Context, apkFile: File): Intent {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    class CancelledException : IOException("Download cancelled")
+}
