@@ -22,7 +22,8 @@ data class AppSource(
     val installedCertSha256: String = "",
     val installedVersionCode: Long = 0L,
     val lastInstalledModTag: String = "",
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val fallbackUrls: List<String> = emptyList()
 )
 
 object AppStore {
@@ -99,6 +100,13 @@ object AppStore {
                     histArr.optString(h).takeIf { it.isNotBlank() }?.let { history.add(it) }
                 }
             }
+            val fbArr = obj.optJSONArray("fallbackUrls")
+            val fallbacks = mutableListOf<String>()
+            if (fbArr != null) {
+                for (f in 0 until fbArr.length()) {
+                    fbArr.optString(f).takeIf { it.isNotBlank() }?.let { fallbacks.add(it) }
+                }
+            }
             list.add(
                 AppSource(
                     id = id,
@@ -118,7 +126,8 @@ object AppStore {
                     installedCertSha256 = obj.optString("installedCertSha256", ""),
                     installedVersionCode = obj.optLong("installedVersionCode", 0L),
                     lastInstalledModTag = obj.optString("lastInstalledModTag", ""),
-                    isCustom = obj.optBoolean("isCustom", false)
+                    isCustom = obj.optBoolean("isCustom", false),
+                    fallbackUrls = fallbacks
                 )
             )
         }
@@ -180,6 +189,7 @@ object AppStore {
                 if (app.installedVersionCode != 0L) put("installedVersionCode", app.installedVersionCode)
                 if (app.lastInstalledModTag.isNotEmpty()) put("lastInstalledModTag", app.lastInstalledModTag)
                 if (app.isCustom) put("isCustom", true)
+                if (app.fallbackUrls.isNotEmpty()) put("fallbackUrls", JSONArray(app.fallbackUrls))
             })
         }
         return arr.toString()
@@ -196,6 +206,13 @@ object AppStore {
             if (id.isEmpty() || name.isEmpty() || pageUrl.isEmpty()) continue
             val pkg = obj.optString("packageName", "").trim()
             val pattern = obj.optString("linkPattern", "").trim()
+            val fbArr = obj.optJSONArray("fallbackUrls")
+            val fallbacks = mutableListOf<String>()
+            if (fbArr != null) {
+                for (f in 0 until fbArr.length()) {
+                    fbArr.optString(f).takeIf { it.isNotBlank() }?.let { fallbacks.add(it) }
+                }
+            }
 
             val idx = merged.indexOfFirst { it.id == id }
             if (idx < 0) {
@@ -205,7 +222,8 @@ object AppStore {
                         name = name,
                         pageUrl = pageUrl,
                         packageName = pkg,
-                        linkPattern = pattern
+                        linkPattern = pattern,
+                        fallbackUrls = fallbacks
                     )
                 )
             } else {
@@ -216,6 +234,7 @@ object AppStore {
                         name = name,
                         pageUrl = pageUrl,
                         linkPattern = pattern,
+                        fallbackUrls = fallbacks,
                         packageName = cur.packageName.ifBlank { pkg },
                         lastApkUrl = if (urlChanged) "" else cur.lastApkUrl,
                         lastRemoteModTag = if (urlChanged) "" else cur.lastRemoteModTag

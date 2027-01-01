@@ -33,7 +33,7 @@ class UpdateWorker(
             val app = apps[i]
             try {
                 val now = System.currentTimeMillis()
-                val release = ApkUpdater.resolveRemoteRelease(app.pageUrl, app.linkPattern)
+                val release = ApkUpdater.resolveRemoteRelease(app)
                 if (release == null) {
                     apps[i] = app.copy(lastCheckedAtMs = now)
                     changed = true

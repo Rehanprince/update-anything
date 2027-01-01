@@ -200,8 +200,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshHistoryTab() {
         val allHistory = apps.flatMap { app ->
-            app.updateHistory.map { entry -> "${app.name}\n$entry" }
-        }
+            app.updateHistory.map { entry ->
+                val ts = ApkUpdater.parseTimestamp(entry.substringAfterLast("• ").trim())
+                ts to "${app.name}\n$entry"
+            }
+        }.sortedByDescending { it.first }
+            .map { it.second }
         tvUpdateHistory.text = if (allHistory.isNotEmpty()) {
             allHistory.joinToString("\n\n")
         } else {
@@ -382,7 +386,7 @@ class MainActivity : AppCompatActivity() {
                 checkExecutor.execute {
                     try {
                         val now = System.currentTimeMillis()
-                        val release = ApkUpdater.resolveRemoteRelease(app.pageUrl, app.linkPattern)
+                        val release = ApkUpdater.resolveRemoteRelease(app)
                         runOnUiThread {
                             val idx = apps.indexOfFirst { it.id == app.id }
                             if (idx >= 0) {
@@ -551,7 +555,7 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             try {
                 val now = System.currentTimeMillis()
-                val release = ApkUpdater.resolveRemoteRelease(app.pageUrl, app.linkPattern)
+                val release = ApkUpdater.resolveRemoteRelease(app)
                 val currentIdx = apps.indexOfFirst { it.id == appId }
                 if (currentIdx < 0) return@execute
 
@@ -589,6 +593,17 @@ class MainActivity : AppCompatActivity() {
                     return@execute
                 }
 
+                val cachedFile = ApkUpdater.findCachedValidApk(this, apps[currentIdx], release)
+                if (cachedFile != null) {
+                    activeAppId = null
+                    activeCancellation = null
+                    runOnUiThread {
+                        tvStatus.text = "Installing cached ${app.name}..."
+                        launchSessionInstall(appId, cachedFile)
+                    }
+                    return@execute
+                }
+
                 runOnUiThread {
                     val sizeLabel = ApkUpdater.formatFileSize(release.contentLengthBytes)
                     tvStatus.text = if (sizeLabel.isNotEmpty()) {
@@ -597,8 +612,14 @@ class MainActivity : AppCompatActivity() {
                         "Downloading ${app.name}..."
                     }
                 }
+                DownloadKeepAliveService.start(
+                    this,
+                    "Downloading ${app.name}",
+                    "Download continues safely in background"
+                )
 
-                val dl = ApkUpdater.downloadApk(this, release.apkUrl, cancellation) { percent, doneBytes, totalBytes ->
+                val dl = try {
+                    ApkUpdater.downloadApk(this, release.apkUrl, cancellation) { percent, doneBytes, totalBytes ->
                     runOnUiThread {
                         val doneLabel = ApkUpdater.formatFileSize(doneBytes).ifEmpty { "0 MB" }
                         val totalLabel = ApkUpdater.formatFileSize(totalBytes)
@@ -633,6 +654,9 @@ class MainActivity : AppCompatActivity() {
                             it.btnUpdate.text = "Cancel"
                         }
                     }
+                    }
+                } finally {
+                    DownloadKeepAliveService.stop(this)
                 }
 
                 val saveIdx = apps.indexOfFirst { it.id == appId }

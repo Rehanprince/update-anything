@@ -68,22 +68,23 @@ object ApkUpdater {
     }
 
     fun extractMediaFirePageUrl(html: String, pageUrl: String = ""): String? {
+        val clean = html.replace("&amp;", "&")
         if (pageUrl.contains("youtubepro", ignoreCase = true)) {
-            return MEDIAFIRE_YOUTUBE_REGEX.find(html)?.value ?: MEDIAFIRE_GENERIC_REGEX.find(html)?.value
+            return MEDIAFIRE_YOUTUBE_REGEX.find(clean)?.value ?: MEDIAFIRE_GENERIC_REGEX.find(clean)?.value
         }
         if (pageUrl.contains("instamod", ignoreCase = true)) {
-            return MEDIAFIRE_INSTAPRO2_REGEX.find(html)?.value
+            return MEDIAFIRE_INSTAPRO2_REGEX.find(clean)?.value
         }
-        return MEDIAFIRE_INSTAPRO2_REGEX.find(html)?.value
-            ?: MEDIAFIRE_YOUTUBE_REGEX.find(html)?.value
-            ?: MEDIAFIRE_GENERIC_REGEX.find(html)?.value
+        return MEDIAFIRE_INSTAPRO2_REGEX.find(clean)?.value
+            ?: MEDIAFIRE_YOUTUBE_REGEX.find(clean)?.value
+            ?: MEDIAFIRE_GENERIC_REGEX.find(clean)?.value
     }
 
     fun extractMediaFireDirectUrl(html: String): String? =
-        MEDIAFIRE_DIRECT_REGEX.find(html)?.value
+        MEDIAFIRE_DIRECT_REGEX.find(html.replace("&amp;", "&"))?.value
 
     fun extractDirectApkUrl(html: String): String? =
-        APK_REGEX.find(html)?.value?.trim()?.replace(" ", "%20")
+        APK_REGEX.find(html.replace("&amp;", "&"))?.value?.trim()?.replace(" ", "%20")
 
     fun extractFileNameFromUrl(apkUrl: String): String {
         val clean = apkUrl.substringBefore('?').substringBefore('#')
@@ -117,6 +118,15 @@ object ApkUpdater {
     fun formatTimestamp(ms: Long): String {
         val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
         return sdf.format(Date(ms))
+    }
+
+    fun parseTimestamp(formatted: String): Long {
+        return try {
+            val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+            sdf.parse(formatted)?.time ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
     }
 
     fun cancelNotification(context: Context, appName: String) {
@@ -402,6 +412,46 @@ object ApkUpdater {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun resolveRemoteRelease(app: AppSource): RemoteRelease? {
+        val urls = listOf(app.pageUrl) + app.fallbackUrls
+        for (url in urls) {
+            if (url.isBlank()) continue
+            val rel = runCatching { resolveRemoteRelease(url, app.linkPattern) }.getOrNull()
+            if (rel != null) return rel
+        }
+        return null
+    }
+
+    fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { fis ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = fis.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun findCachedValidApk(context: Context, app: AppSource, release: RemoteRelease): File? {
+        if (app.lastRemoteModTag != release.modTag) return null
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
+        val candidate = File(dir, release.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_"))
+        if (!candidate.exists() || candidate.length() < 1024L) return null
+        val header = ByteArray(4)
+        val okHeader = runCatching {
+            FileInputStream(candidate).use { it.read(header) == 4 && isValidZipHeader(header) }
+        }.getOrDefault(false)
+        if (!okHeader) return null
+        if (app.lastApkSha256.isNotBlank()) {
+            val actual = runCatching { sha256File(candidate) }.getOrDefault("")
+            if (actual != app.lastApkSha256) return null
+        }
+        return candidate
     }
 
     fun resolveRemoteRelease(pageUrl: String, linkPattern: String = ""): RemoteRelease? {
