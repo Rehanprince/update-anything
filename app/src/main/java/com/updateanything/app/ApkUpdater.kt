@@ -582,9 +582,14 @@ object ApkUpdater {
 
         try {
             if (cancellation?.cancelled?.get() == true) throw CancelledException()
-            val isResuming = existingBytes > 0L && conn.responseCode == HttpURLConnection.HTTP_PARTIAL
+            val code = conn.responseCode
+            val isResuming = existingBytes > 0L && code == HttpURLConnection.HTTP_PARTIAL
             if (!isResuming && partFile.exists()) {
                 partFile.delete()
+                if (code == 416) {
+                    conn.disconnect()
+                    return downloadApk(context, apkUrl, cancellation, onSpeed, onProgress)
+                }
             }
             downloadedBytes = if (isResuming) existingBytes else 0L
             val remaining = conn.contentLengthLong

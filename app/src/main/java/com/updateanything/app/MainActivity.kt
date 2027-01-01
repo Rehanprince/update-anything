@@ -586,6 +586,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (appId == "updateanything") {
+            tvStatus.text = "Opening installer for Update Anything..."
+            startActivity(ApkUpdater.installIntent(this, apkFile))
+            return
+        }
+
         installingIds.add(appId)
         installingStartedAtMs[appId] = System.currentTimeMillis()
         rebuildDisplayedList()
