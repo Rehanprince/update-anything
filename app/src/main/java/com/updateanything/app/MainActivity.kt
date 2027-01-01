@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navHistory: LinearLayout
     private lateinit var navSettings: LinearLayout
     private lateinit var tvInstallPermStatus: TextView
+    private lateinit var tvTrackedSummary: TextView
     private lateinit var tvUpdateHistory: TextView
     private lateinit var recyclerHistory: RecyclerView
     private lateinit var historyAdapter: HistoryAdapter
@@ -145,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         navHistory = findViewById(R.id.navHistory)
         navSettings = findViewById(R.id.navSettings)
         tvInstallPermStatus = findViewById(R.id.tvInstallPermStatus)
+        tvTrackedSummary = findViewById(R.id.tvTrackedSummary)
         tvUpdateHistory = findViewById(R.id.tvUpdateHistory)
         etSearchApps = findViewById(R.id.etSearchApps)
         btnFilterAll = findViewById(R.id.btnFilterAll)
@@ -285,16 +287,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshSettingsTab() {
         val allowed = packageManager.canRequestPackageInstalls()
-        val trackedSummary = apps.joinToString("\n") { app ->
+        tvInstallPermStatus.text = if (allowed) "Allowed ✓" else "Required to install updates"
+        tvInstallPermStatus.setTextColor(
+            ContextCompat.getColor(this, if (allowed) R.color.accent_lime else R.color.text_secondary)
+        )
+        tvTrackedSummary.text = apps.joinToString("\n") { app ->
             val v = ApkUpdater.getInstalledVersion(this, app)
             val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
             "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
         }
-        tvInstallPermStatus.text = (if (allowed) {
-            "Install unknown apps: Allowed\n\n"
-        } else {
-            "Install unknown apps: Not allowed yet\n\n"
-        }) + "Tracked apps:\n$trackedSummary"
     }
 
     private fun updateIntervalButtonText() {
