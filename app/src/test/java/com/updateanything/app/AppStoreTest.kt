@@ -139,4 +139,47 @@ class AppStoreTest {
         assertTrue(merged.any { it.id == "custom_1" && it.isCustom })
         assertTrue(merged.any { it.id == "newapp" })
     }
+
+    @Test
+    fun snapchatProWithComSnapchatAndroidDoesNotResetMetadata() {
+        val savedJson = AppStore.toJsonString(
+            listOf(
+                AppSource(
+                    id = "instapro2",
+                    name = "InstaPro 2",
+                    pageUrl = "https://www.instamod.app/",
+                    packageName = "com.instapro2"
+                ),
+                AppSource(
+                    id = "snapchatpro",
+                    name = "Snapchat Pro",
+                    pageUrl = "https://www.apkchat.pro",
+                    packageName = "com.snapchat.android",
+                    lastApkUrl = "https://download1.mediafire.com/tok/Snapchat+Pro+V27+By.SamMods.apk",
+                    lastApkVersionName = "14.29.0.50",
+                    lastRemoteModTag = "v27",
+                    lastInstalledModTag = "v27"
+                ),
+                AppSource(
+                    id = "youtubepro",
+                    name = "YouTube Pro",
+                    pageUrl = "https://www.youtubepro.app/",
+                    packageName = "com.youtube.pro"
+                ),
+                AppSource(
+                    id = "updateanything",
+                    name = "Update Anything",
+                    pageUrl = "https://api.github.com/repos/Rehanprince/update-anything/releases/latest",
+                    packageName = "com.updateanything.app"
+                )
+            )
+        )
+        val (decoded, migrated) = AppStore.parseJsonWithMigration(savedJson)
+        assertFalse(migrated)
+        val snap = decoded.first { it.id == "snapchatpro" }
+        assertEquals("com.snapchat.android", snap.packageName)
+        assertEquals("14.29.0.50", snap.lastApkVersionName)
+        assertEquals("v27", snap.lastRemoteModTag)
+        assertEquals("v27", snap.lastInstalledModTag)
+    }
 }

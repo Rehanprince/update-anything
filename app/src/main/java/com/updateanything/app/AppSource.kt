@@ -83,9 +83,8 @@ object AppStore {
                 sha256 = ""
                 migrated = true
             }
-            if (id == "snapchatpro" && (pkg == "com.snapchat.android" || pageUrl.contains("apps2app.com") || pageUrl.contains("apkchatpro.com"))) {
+            if (id == "snapchatpro" && (pageUrl.contains("apps2app.com") || pageUrl.contains("apkchatpro.com"))) {
                 pageUrl = "https://www.apkchat.pro"
-                if (pkg == "com.snapchat.android" || pkg.isBlank()) pkg = "com.snapchat.pro"
                 lastUrl = ""
                 lastVer = ""
                 modTag = ""
