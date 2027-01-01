@@ -153,6 +153,17 @@ class ApkUpdaterTest {
 
         val releaseNewer = releaseSame.copy(modTag = "v28", fileName = "Snapchat+Pro+V28+By.SamMods.apk")
         assertTrue(ApkUpdater.hasPendingUpdate(app, "397.0.0.46.81", releaseNewer))
+
+        val alreadyDownloaded = AppSource(
+            id = "snapchatpro",
+            name = "Snapchat Pro",
+            pageUrl = "https://www.apkchat.pro",
+            packageName = "com.snapchat.android",
+            lastApkUrl = "https://download1.mediafire.com/oldtok/Snapchat+Pro+V27+By.SamMods.apk",
+            lastRemoteModTag = "v27",
+            updateAvailable = true
+        )
+        assertFalse(ApkUpdater.hasPendingUpdate(alreadyDownloaded, "397.0.0.46.81", releaseSame))
     }
 }
 

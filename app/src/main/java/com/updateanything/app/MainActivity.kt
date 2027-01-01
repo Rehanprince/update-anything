@@ -190,7 +190,8 @@ class MainActivity : AppCompatActivity() {
             val allowed = packageManager.canRequestPackageInstalls()
             val trackedSummary = apps.joinToString("\n") { app ->
                 val v = ApkUpdater.getInstalledVersion(this, app)
-                "• ${app.name}: " + (if (v != null) "v$v" else "Not installed")
+                val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
+                "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
             }
             tvInstallPermStatus.text = (if (allowed) {
                 "Install unknown apps: Allowed\n\n"
@@ -822,6 +823,30 @@ class MainActivity : AppCompatActivity() {
                     enqueueItem(app.id, true)
                     startNextInQueue()
                 }
+            }
+            holder.btnUpdate.setOnLongClickListener {
+                if (isRunning || isInstalling || installedVer == null || isUpdated) return@setOnLongClickListener false
+                val tag = app.lastRemoteModTag.ifBlank { "latest" }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Mark as Updated")
+                    .setMessage("Mark ${app.name} ($tag) as already updated?")
+                    .setPositiveButton("Yes") { _, _ ->
+                        val i = apps.indexOfFirst { it.id == app.id }
+                        if (i >= 0) {
+                            ApkUpdater.cancelNotification(this@MainActivity, apps[i].name)
+                            apps[i] = apps[i].copy(
+                                lastInstalledModTag = apps[i].lastRemoteModTag,
+                                lastApkVersionName = installedVer,
+                                updateAvailable = false
+                            )
+                            AppStore.save(this@MainActivity, apps)
+                            rebuildDisplayedList()
+                            refreshSummary()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                true
             }
         }
     }

@@ -155,6 +155,11 @@ object ApkUpdater {
         val sameModTag = app.lastRemoteModTag.isNotBlank() && app.lastRemoteModTag == release.modTag
         if (sameModTag && !app.updateAvailable) return false
         val savedFile = if (app.lastApkUrl.isNotBlank()) extractFileNameFromUrl(app.lastApkUrl) else ""
+        if (savedFile.isNotBlank() && release.fileName == savedFile && sameModTag &&
+            (app.lastApkVersionName.isBlank() || installedVer == app.lastApkVersionName)
+        ) {
+            return false
+        }
         val sameInstalledApk = app.lastApkVersionName.isNotBlank() &&
             installedVer == app.lastApkVersionName &&
             (release.fileName == savedFile || sameModTag)
