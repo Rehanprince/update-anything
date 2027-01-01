@@ -266,7 +266,7 @@
                         android:gravity="center"
                         android:lineSpacingMultiplier="1.35"
                         android:padding="24dp"
-                        android:text="All apps are up to date\nPull down or tap Refresh to check for new updates"
+                        android:text="No matching apps found"
                         android:textColor="@color/text_secondary"
                         android:textSize="13.5sp"
                         android:visibility="gone" />

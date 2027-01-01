@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLastChecked: TextView
     private lateinit var tvPendingTitle: TextView
     private lateinit var tvEmptyState: TextView
+    private lateinit var cardUpdateBanner: View
     private lateinit var bannerProgressRing: CircularProgressIndicator
     private lateinit var btnCheckAll: MaterialButton
     private lateinit var swipeRefresh: SwipeRefreshLayout
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         tvLastChecked = findViewById(R.id.tvLastChecked)
         tvPendingTitle = findViewById(R.id.tvPendingTitle)
         tvEmptyState = findViewById(R.id.tvEmptyState)
+        cardUpdateBanner = findViewById(R.id.cardUpdateBanner)
         bannerProgressRing = findViewById(R.id.bannerProgressRing)
         btnCheckAll = findViewById(R.id.btnCheckAll)
         swipeRefresh = findViewById(R.id.swipeRefresh)
@@ -429,6 +431,8 @@ class MainActivity : AppCompatActivity() {
     private fun refreshSummary() {
         val pendingCount = apps.count { it.updateAvailable && !isAppUpdated(it) }
         val isChecking = isParallelChecking || activeAppId != null || pendingQueue.isNotEmpty() || installingIds.isNotEmpty()
+
+        cardUpdateBanner.visibility = if (pendingCount > 0 || isChecking) View.VISIBLE else View.GONE
 
         tvPendingTitle.text = when {
             installingIds.isNotEmpty() -> "Installing update..."
