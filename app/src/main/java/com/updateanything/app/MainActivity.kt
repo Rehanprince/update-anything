@@ -344,11 +344,14 @@ class MainActivity : AppCompatActivity() {
         filterMode = mode
         val lime = ContextCompat.getColor(this, R.color.accent_lime)
         val sec = ContextCompat.getColor(this, R.color.text_secondary)
+        val activeBg = ColorStateList.valueOf(Color.parseColor("#1A240B"))
+        val idleBg = ColorStateList.valueOf(Color.parseColor("#14171A"))
         val buttons = listOf(btnFilterAll, btnFilterUpdates, btnFilterInstalled)
         buttons.forEachIndexed { idx, btn ->
             val active = idx == mode
             btn.setTextColor(if (active) lime else sec)
-            btn.strokeColor = ColorStateList.valueOf(if (active) lime else Color.parseColor("#44FFFFFF"))
+            btn.strokeColor = ColorStateList.valueOf(if (active) lime else Color.parseColor("#2A2F36"))
+            btn.backgroundTintList = if (active) activeBg else idleBg
         }
         rebuildDisplayedList()
     }
