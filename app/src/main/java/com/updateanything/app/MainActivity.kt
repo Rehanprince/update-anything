@@ -25,7 +25,6 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -80,41 +79,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchAutoDelete: SwitchMaterial
     private lateinit var switchQuietHours: SwitchMaterial
     private lateinit var btnCheckInterval: MaterialButton
-    private lateinit var btnClearCache: MaterialButton
 
     private var searchQuery: String = ""
     private var filterMode: Int = 0 // 0=All, 1=Updates, 2=Installed
     @Volatile
     private var lastSpeedLabel: String = ""
     private var cancelDlReceiver: BroadcastReceiver? = null
-
-    private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            runCatching {
-                contentResolver.openOutputStream(uri)?.use { it.write(AppStore.toJsonString(apps).toByteArray()) }
-                Toast.makeText(this, "Backup exported!", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching {
-                val json = contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-                val (loaded, _) = AppStore.parseJsonWithMigration(json)
-                apps = loaded
-                AppStore.save(this, apps)
-                UpdateWidgetProvider.refreshAll(this)
-                rebuildDisplayedList()
-                refreshSummary()
-                Toast.makeText(this, "Backup imported (${apps.size} apps)", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(this, "Invalid backup file", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val checkExecutor = Executors.newFixedThreadPool(3)
@@ -181,7 +151,6 @@ class MainActivity : AppCompatActivity() {
         switchAutoDelete = findViewById(R.id.switchAutoDelete)
         switchQuietHours = findViewById(R.id.switchQuietHours)
         btnCheckInterval = findViewById(R.id.btnCheckInterval)
-        btnClearCache = findViewById(R.id.btnClearCache)
 
         val btnClearSearch = findViewById<TextView>(R.id.btnClearSearch)
         btnClearSearch.setOnClickListener {
@@ -228,17 +197,6 @@ class MainActivity : AppCompatActivity() {
             AppPrefs.setCheckIntervalMinutes(this, next)
             updateIntervalButtonText()
             scheduleBackgroundChecks()
-        }
-        btnClearCache.setOnClickListener {
-            val removed = ApkUpdater.clearApkCache(this)
-            refreshSettingsTab()
-            Toast.makeText(this, "Cleared $removed cached file(s)", Toast.LENGTH_SHORT).show()
-        }
-        findViewById<MaterialButton>(R.id.btnExportBackup).setOnClickListener {
-            exportLauncher.launch("update_anything_backup.json")
-        }
-        findViewById<MaterialButton>(R.id.btnImportBackup).setOnClickListener {
-            importLauncher.launch(arrayOf("application/json", "*/*"))
         }
 
         cancelDlReceiver = object : BroadcastReceiver() {
@@ -329,9 +287,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Install unknown apps: Not allowed yet\n\n"
         }) + "Tracked apps:\n$trackedSummary"
-        val cacheBytes = ApkUpdater.getCacheSizeBytes(this)
-        val cacheLabel = ApkUpdater.formatFileSize(cacheBytes).ifEmpty { "0 MB" }
-        btnClearCache.text = "Clear Cache ($cacheLabel)"
     }
 
     private fun updateIntervalButtonText() {
