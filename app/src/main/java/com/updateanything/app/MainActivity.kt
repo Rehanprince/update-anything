@@ -87,7 +87,6 @@ class MainActivity : AppCompatActivity() {
     private var cancelDlReceiver: BroadcastReceiver? = null
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val checkExecutor = Executors.newFixedThreadPool(3)
     private val pendingQueue = ArrayDeque<Pair<String, Boolean>>() // (appId, downloadAndInstall)
     @Volatile
     private var activeAppId: String? = null
@@ -392,7 +391,6 @@ class MainActivity : AppCompatActivity() {
         installReceiver?.let { runCatching { unregisterReceiver(it) } }
         cancelDlReceiver?.let { runCatching { unregisterReceiver(it) } }
         executor.shutdownNow()
-        checkExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -465,7 +463,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!isChecking) {
             tvStatus.text = if (pendingCount == 0) {
-                "Auto-checks every 15m"
+                UpdateCheckCoordinator.formatIntervalStatus(AppPrefs.getCheckIntervalMinutes(this))
             } else {
                 "Tap Update to install latest"
             }
@@ -506,56 +504,39 @@ class MainActivity : AppCompatActivity() {
         refreshSummary()
         tvStatus.text = "Syncing sources & checking updates..."
 
-        checkExecutor.execute {
-            runCatching {
-                val remoteJson = ApkUpdater.fetchHtml(AppStore.REMOTE_SOURCES_URL)
-                val merged = AppStore.mergeRemoteManifest(apps, remoteJson)
+        UpdateCheckCoordinator.runParallelChecks(
+            currentApps = apps.toList(),
+            fetchRemoteJson = { ApkUpdater.fetchHtml(AppStore.REMOTE_SOURCES_URL) },
+            mergeManifest = { local, json -> AppStore.mergeRemoteManifest(local, json) },
+            resolveRelease = { app -> ApkUpdater.resolveRemoteRelease(app) },
+            getInstalledVersion = { app -> ApkUpdater.getInstalledVersion(this, app) },
+            onManifestMerged = { merged ->
                 runOnUiThread {
-                    apps = merged
+                    apps = merged.toMutableList()
                     AppStore.save(this, apps)
                     rebuildDisplayedList()
                 }
-            }
-            val snapshot = apps.toList()
-            val latch = java.util.concurrent.CountDownLatch(snapshot.size)
-            for (app in snapshot) {
-                checkExecutor.execute {
-                    try {
-                        val now = System.currentTimeMillis()
-                        val release = ApkUpdater.resolveRemoteRelease(app)
-                        runOnUiThread {
-                            val idx = apps.indexOfFirst { it.id == app.id }
-                            if (idx >= 0) {
-                                if (release == null) {
-                                    apps[idx] = apps[idx].copy(lastCheckedAtMs = now)
-                                } else {
-                                    val installedVer = ApkUpdater.getInstalledVersion(this, apps[idx])
-                                    val hasUpdate = ApkUpdater.hasPendingUpdate(apps[idx], installedVer, release)
-                                    if (!hasUpdate) ApkUpdater.cancelNotification(this, apps[idx].name)
-                                    apps[idx] = apps[idx].copy(
-                                        lastCheckedAtMs = now,
-                                        lastRemoteModTag = release.modTag,
-                                        lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else apps[idx].lastRemoteSizeBytes,
-                                        updateAvailable = hasUpdate
-                                    )
-                                }
-                                AppStore.save(this, apps)
-                                rebuildDisplayedList()
-                            }
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        latch.countDown()
+            },
+            onEachResolved = { app, release, installedVer, err, now ->
+                runOnUiThread {
+                    val idx = apps.indexOfFirst { it.id == app.id }
+                    if (idx >= 0) {
+                        val updated = UpdateCheckCoordinator.applyReleaseCheck(apps[idx], installedVer, release, now, err)
+                        if (!updated.updateAvailable) ApkUpdater.cancelNotification(this, updated.name)
+                        apps[idx] = updated
+                        AppStore.save(this, apps)
+                        rebuildDisplayedList()
                     }
                 }
+            },
+            onAllDone = {
+                isParallelChecking = false
+                runOnUiThread {
+                    rebuildDisplayedList()
+                    refreshSummary()
+                }
             }
-            latch.await()
-            isParallelChecking = false
-            runOnUiThread {
-                rebuildDisplayedList()
-                refreshSummary()
-            }
-        }
+        )
     }
 
     private fun enqueueItem(appId: String, downloadAndInstall: Boolean) {
