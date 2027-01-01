@@ -72,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navSettings: LinearLayout
     private lateinit var tvInstallPermStatus: TextView
     private lateinit var tvUpdateHistory: TextView
+    private lateinit var recyclerHistory: RecyclerView
+    private lateinit var historyAdapter: HistoryAdapter
     private lateinit var etSearchApps: EditText
     private lateinit var btnFilterAll: MaterialButton
     private lateinit var btnFilterUpdates: MaterialButton
@@ -219,6 +221,11 @@ class MainActivity : AppCompatActivity() {
         adapter = AppAdapter()
         recycler.adapter = adapter
 
+        recyclerHistory = findViewById(R.id.recyclerHistory)
+        recyclerHistory.layoutManager = LinearLayoutManager(this)
+        historyAdapter = HistoryAdapter(this)
+        recyclerHistory.adapter = historyAdapter
+
         swipeRefresh.setColorSchemeColors(ContextCompat.getColor(this, R.color.accent_lime))
         swipeRefresh.setProgressBackgroundColorSchemeColor(ContextCompat.getColor(this, R.color.surface_card))
         swipeRefresh.setOnRefreshListener {
@@ -318,18 +325,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshHistoryTab() {
-        val allHistory = apps.flatMap { app ->
-            app.updateHistory.map { entry ->
-                val ts = ApkUpdater.parseTimestamp(entry.substringAfterLast("• ").trim())
-                ts to "${app.name}\n$entry"
-            }
-        }.sortedByDescending { it.first }
-            .map { it.second }
-        tvUpdateHistory.text = if (allHistory.isNotEmpty()) {
-            allHistory.joinToString("\n\n")
-        } else {
-            "No updates recorded yet."
-        }
+        val items = HistoryAdapter.buildItems(apps)
+        historyAdapter.submitList(items)
+        val empty = items.isEmpty()
+        tvUpdateHistory.visibility = if (empty) View.VISIBLE else View.GONE
+        recyclerHistory.visibility = if (empty) View.GONE else View.VISIBLE
     }
 
     private fun reconcileInstalledStates() {
