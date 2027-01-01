@@ -598,8 +598,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (appId == "updateanything") {
+            rebuildDisplayedList()
+            refreshSummary()
             tvStatus.text = "Opening installer for Update Anything..."
-            startActivity(ApkUpdater.installIntent(this, apkFile))
+            try {
+                startActivity(ApkUpdater.installIntent(this, apkFile))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Cannot open installer: ${e.message}", Toast.LENGTH_LONG).show()
+            }
             return
         }
 
