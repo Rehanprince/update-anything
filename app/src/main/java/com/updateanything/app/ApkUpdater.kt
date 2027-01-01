@@ -558,36 +558,45 @@ object ApkUpdater {
         val partFile = File(dir, "$fileName.part")
 
         dir.listFiles()?.forEach { existing ->
-            if (existing.name.endsWith(".part") ||
+            if ((existing.name.endsWith(".part") && existing.name != "$fileName.part") ||
                 (existing.name.endsWith(".apk") && existing.name != fileName && !existing.name.startsWith("rollback_"))
             ) {
                 existing.delete()
             }
         }
-        if (partFile.exists()) partFile.delete()
 
+        val existingBytes = if (partFile.exists() && partFile.length() > 0L) partFile.length() else 0L
         val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 60_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+            if (existingBytes > 0L) {
+                setRequestProperty("Range", "bytes=$existingBytes-")
+            }
         }
         cancellation?.activeConnection = conn
 
-        val digest = MessageDigest.getInstance("SHA-256")
         var downloadedBytes = 0L
         var totalBytes = -1L
 
         try {
             if (cancellation?.cancelled?.get() == true) throw CancelledException()
-            totalBytes = conn.contentLengthLong
+            val isResuming = existingBytes > 0L && conn.responseCode == HttpURLConnection.HTTP_PARTIAL
+            if (!isResuming && partFile.exists()) {
+                partFile.delete()
+            }
+            downloadedBytes = if (isResuming) existingBytes else 0L
+            val remaining = conn.contentLengthLong
+            totalBytes = if (remaining > 0L) downloadedBytes + remaining else -1L
             var lastPercent = -1
-            var lastReportedBytes = 0L
+            var lastReportedBytes = downloadedBytes
             val startedAtMs = System.currentTimeMillis()
+            val sessionStartBytes = downloadedBytes
             val buffer = ByteArray(65536)
 
             conn.inputStream.use { input ->
-                FileOutputStream(partFile).use { output ->
+                FileOutputStream(partFile, isResuming).use { output ->
                     while (true) {
                         if (cancellation?.cancelled?.get() == true) {
                             throw CancelledException()
@@ -595,10 +604,9 @@ object ApkUpdater {
                         val read = input.read(buffer)
                         if (read == -1) break
                         output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
                         downloadedBytes += read
                         val elapsedMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(1L)
-                        val speedBps = (downloadedBytes * 1000L) / elapsedMs
+                        val speedBps = ((downloadedBytes - sessionStartBytes) * 1000L) / elapsedMs
                         val etaSec = if (totalBytes > downloadedBytes && speedBps > 0L) {
                             (totalBytes - downloadedBytes) / speedBps
                         } else {
@@ -635,21 +643,22 @@ object ApkUpdater {
                 throw IOException("Failed to finalize downloaded APK")
             }
         } catch (t: Throwable) {
-            partFile.delete()
             if (cancellation?.cancelled?.get() == true) {
+                partFile.delete()
                 throw CancelledException()
             }
+            if (downloadedBytes == 0L) partFile.delete()
             throw t
         } finally {
             cancellation?.activeConnection = null
             conn.disconnect()
         }
 
-        val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
+        val shaHex = sha256File(outFile)
         return DownloadResult(
             file = outFile,
             sha256 = shaHex,
-            byteSize = downloadedBytes
+            byteSize = outFile.length()
         )
     }
 

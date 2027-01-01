@@ -185,10 +185,22 @@ class MainActivity : AppCompatActivity() {
         btnCheckInterval = findViewById(R.id.btnCheckInterval)
         btnClearCache = findViewById(R.id.btnClearCache)
 
+        val btnClearSearch = findViewById<TextView>(R.id.btnClearSearch)
+        btnClearSearch.setOnClickListener {
+            etSearchApps.setText("")
+        }
+        findViewById<MaterialButton>(R.id.btnClearHistory).setOnClickListener {
+            apps = apps.map { it.copy(updateHistory = emptyList()) }.toMutableList()
+            AppStore.save(this, apps)
+            refreshHistoryTab()
+            Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
+        }
+
         etSearchApps.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 searchQuery = s?.toString().orEmpty().trim()
+                btnClearSearch.visibility = if (searchQuery.isNotEmpty()) View.VISIBLE else View.GONE
                 rebuildDisplayedList()
             }
             override fun afterTextChanged(s: Editable?) {}
