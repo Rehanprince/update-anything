@@ -93,4 +93,50 @@ class AppStoreTest {
         assertEquals("com.snapchat.pro", snap.packageName)
         assertEquals("", snap.lastApkUrl)
     }
+
+    @Test
+    fun mergeRemoteManifestAddsNewAppsAndUpdatesNonCustomUrls() {
+        val local = listOf(
+            AppSource(
+                id = "snapchatpro",
+                name = "Snapchat Pro",
+                pageUrl = "https://old.example.com",
+                packageName = "com.snapchat.android",
+                lastInstalledModTag = "v27",
+                installedCertSha256 = "deadbeef"
+            ),
+            AppSource(
+                id = "custom_1",
+                name = "My Custom App",
+                pageUrl = "https://custom.example.com",
+                isCustom = true
+            )
+        )
+        val remoteJson = """
+            [
+              {
+                "id": "snapchatpro",
+                "name": "Snapchat Pro",
+                "pageUrl": "https://www.apkchat.pro",
+                "packageName": "com.snapchat.pro"
+              },
+              {
+                "id": "newapp",
+                "name": "New App",
+                "pageUrl": "https://example.com/new",
+                "packageName": "com.new.app"
+              }
+            ]
+        """.trimIndent()
+
+        val merged = AppStore.mergeRemoteManifest(local, remoteJson)
+        assertEquals(3, merged.size)
+        val snap = merged.first { it.id == "snapchatpro" }
+        assertEquals("https://www.apkchat.pro", snap.pageUrl)
+        assertEquals("com.snapchat.android", snap.packageName)
+        assertEquals("v27", snap.lastInstalledModTag)
+        assertEquals("deadbeef", snap.installedCertSha256)
+        assertTrue(merged.any { it.id == "custom_1" && it.isCustom })
+        assertTrue(merged.any { it.id == "newapp" })
+    }
 }

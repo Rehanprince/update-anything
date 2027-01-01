@@ -132,5 +132,27 @@ class ApkUpdaterTest {
             ApkUpdater.extractModTag("https://download2388.mediafire.com/tok/5octjdwea6cpv1f/Snapchat+Pro+V27+By.SamMods.apk")
         )
     }
+
+    @Test
+    fun hasPendingUpdateRespectsLastInstalledModTag() {
+        val app = AppSource(
+            id = "snapchatpro",
+            name = "Snapchat Pro",
+            pageUrl = "https://www.apkchat.pro",
+            packageName = "com.snapchat.android",
+            lastInstalledModTag = "v27",
+            updateAvailable = true
+        )
+        val releaseSame = ApkUpdater.RemoteRelease(
+            apkUrl = "https://download2388.mediafire.com/tok/Snapchat+Pro+V27+By.SamMods.apk",
+            fileName = "Snapchat+Pro+V27+By.SamMods.apk",
+            modTag = "v27",
+            contentLengthBytes = 209358778L
+        )
+        assertFalse(ApkUpdater.hasPendingUpdate(app, "397.0.0.46.81", releaseSame))
+
+        val releaseNewer = releaseSame.copy(modTag = "v28", fileName = "Snapchat+Pro+V28+By.SamMods.apk")
+        assertTrue(ApkUpdater.hasPendingUpdate(app, "397.0.0.46.81", releaseNewer))
+    }
 }
 

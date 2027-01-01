@@ -17,14 +17,23 @@ class UpdateWorker(
 ) : Worker(context, params) {
 
     override fun doWork(): Result {
-        val apps = AppStore.load(applicationContext)
+        var apps = AppStore.load(applicationContext)
         var changed = false
+
+        runCatching {
+            val remoteJson = ApkUpdater.fetchHtml(AppStore.REMOTE_SOURCES_URL)
+            val merged = AppStore.mergeRemoteManifest(apps, remoteJson)
+            if (merged != apps) {
+                apps = merged
+                changed = true
+            }
+        }
 
         for (i in apps.indices) {
             val app = apps[i]
             try {
                 val now = System.currentTimeMillis()
-                val release = ApkUpdater.resolveRemoteRelease(app.pageUrl)
+                val release = ApkUpdater.resolveRemoteRelease(app.pageUrl, app.linkPattern)
                 if (release == null) {
                     apps[i] = app.copy(lastCheckedAtMs = now)
                     changed = true

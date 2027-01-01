@@ -17,12 +17,18 @@ data class AppSource(
     val lastApkSha256: String = "",
     val lastNotifiedTag: String = "",
     val updateHistory: List<String> = emptyList(),
-    val updateAvailable: Boolean = false
+    val updateAvailable: Boolean = false,
+    val linkPattern: String = "",
+    val installedCertSha256: String = "",
+    val installedVersionCode: Long = 0L,
+    val lastInstalledModTag: String = "",
+    val isCustom: Boolean = false
 )
 
 object AppStore {
     private const val PREFS = "update_anything_prefs"
     private const val KEY_APPS = "apps_json"
+    const val REMOTE_SOURCES_URL = "https://raw.githubusercontent.com/Rehanprince/update-anything/main/sources.json"
 
     fun defaultSources(): MutableList<AppSource> = mutableListOf(
         AppSource(
@@ -108,7 +114,12 @@ object AppStore {
                     lastApkSha256 = sha256,
                     lastNotifiedTag = obj.optString("lastNotifiedTag", ""),
                     updateHistory = history,
-                    updateAvailable = obj.optBoolean("updateAvailable", false)
+                    updateAvailable = obj.optBoolean("updateAvailable", false),
+                    linkPattern = obj.optString("linkPattern", ""),
+                    installedCertSha256 = obj.optString("installedCertSha256", ""),
+                    installedVersionCode = obj.optLong("installedVersionCode", 0L),
+                    lastInstalledModTag = obj.optString("lastInstalledModTag", ""),
+                    isCustom = obj.optBoolean("isCustom", false)
                 )
             )
         }
@@ -165,9 +176,55 @@ object AppStore {
                 put("lastNotifiedTag", app.lastNotifiedTag)
                 put("updateHistory", JSONArray(app.updateHistory))
                 put("updateAvailable", app.updateAvailable)
+                if (app.linkPattern.isNotEmpty()) put("linkPattern", app.linkPattern)
+                if (app.installedCertSha256.isNotEmpty()) put("installedCertSha256", app.installedCertSha256)
+                if (app.installedVersionCode != 0L) put("installedVersionCode", app.installedVersionCode)
+                if (app.lastInstalledModTag.isNotEmpty()) put("lastInstalledModTag", app.lastInstalledModTag)
+                if (app.isCustom) put("isCustom", true)
             })
         }
         return arr.toString()
+    }
+
+    fun mergeRemoteManifest(local: List<AppSource>, remoteJson: String): MutableList<AppSource> {
+        val arr = JSONArray(remoteJson)
+        val merged = local.toMutableList()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val id = obj.optString("id").trim()
+            val name = obj.optString("name").trim()
+            val pageUrl = obj.optString("pageUrl").trim()
+            if (id.isEmpty() || name.isEmpty() || pageUrl.isEmpty()) continue
+            val pkg = obj.optString("packageName", "").trim()
+            val pattern = obj.optString("linkPattern", "").trim()
+
+            val idx = merged.indexOfFirst { it.id == id }
+            if (idx < 0) {
+                merged.add(
+                    AppSource(
+                        id = id,
+                        name = name,
+                        pageUrl = pageUrl,
+                        packageName = pkg,
+                        linkPattern = pattern
+                    )
+                )
+            } else {
+                val cur = merged[idx]
+                if (!cur.isCustom) {
+                    val urlChanged = cur.pageUrl != pageUrl
+                    merged[idx] = cur.copy(
+                        name = name,
+                        pageUrl = pageUrl,
+                        linkPattern = pattern,
+                        packageName = cur.packageName.ifBlank { pkg },
+                        lastApkUrl = if (urlChanged) "" else cur.lastApkUrl,
+                        lastRemoteModTag = if (urlChanged) "" else cur.lastRemoteModTag
+                    )
+                }
+            }
+        }
+        return merged
     }
 
     fun load(context: Context): MutableList<AppSource> {

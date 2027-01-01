@@ -1,0 +1,26 @@
+[
+  {
+    "id": "instapro2",
+    "name": "InstaPro 2",
+    "pageUrl": "https://www.instamod.app/",
+    "packageName": "com.instapro2"
+  },
+  {
+    "id": "snapchatpro",
+    "name": "Snapchat Pro",
+    "pageUrl": "https://www.apkchat.pro",
+    "packageName": "com.snapchat.pro"
+  },
+  {
+    "id": "youtubepro",
+    "name": "YouTube Pro",
+    "pageUrl": "https://www.youtubepro.app/",
+    "packageName": "com.youtube.pro"
+  },
+  {
+    "id": "updateanything",
+    "name": "Update Anything",
+    "pageUrl": "https://api.github.com/repos/Rehanprince/update-anything/releases/latest",
+    "packageName": "com.updateanything.app"
+  }
+]

@@ -67,14 +67,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUpdateHistory: TextView
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val checkExecutor = Executors.newFixedThreadPool(3)
     private val pendingQueue = ArrayDeque<Pair<String, Boolean>>() // (appId, downloadAndInstall)
     @Volatile
     private var activeAppId: String? = null
     @Volatile
     private var activeDownloadAndInstall: Boolean = false
     @Volatile
+    private var isParallelChecking: Boolean = false
+    @Volatile
     private var activeCancellation: ApkUpdater.DownloadCancellation? = null
     private val installingIds = HashSet<String>()
+    private val installingStartedAtMs = HashMap<String, Long>()
     private val expandedIds = HashSet<String>()
     private val animatedIds = HashSet<String>()
     private var pendingInstallFile: Pair<String, File>? = null
@@ -145,6 +149,9 @@ class MainActivity : AppCompatActivity() {
                     Uri.parse("package:$packageName")
                 )
             )
+        }
+        findViewById<MaterialButton>(R.id.btnAddCustomApp).setOnClickListener {
+            showAddCustomAppDialog()
         }
 
         navApps.setOnClickListener { selectTab(0) }
@@ -222,6 +229,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val now = System.currentTimeMillis()
+        val staleInstalling = installingIds.filter { id ->
+            now - (installingStartedAtMs[id] ?: 0L) > TimeUnit.SECONDS.toMillis(15)
+        }
+        if (staleInstalling.isNotEmpty()) {
+            staleInstalling.forEach {
+                installingIds.remove(it)
+                installingStartedAtMs.remove(it)
+            }
+        }
         if (activeAppId == null && installingIds.isEmpty()) {
             apps = AppStore.load(this)
             // Re-sync updateAvailable flag against newly installed packages
@@ -229,7 +246,8 @@ class MainActivity : AppCompatActivity() {
             apps.forEachIndexed { idx, app ->
                 val installedVer = ApkUpdater.getInstalledVersion(this, app)
                 if (installedVer != null && app.updateAvailable &&
-                    app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName
+                    ((app.lastApkVersionName.isNotBlank() && installedVer == app.lastApkVersionName) ||
+                        (app.lastInstalledModTag.isNotBlank() && app.lastInstalledModTag == app.lastRemoteModTag))
                 ) {
                     ApkUpdater.cancelNotification(this, app.name)
                     apps[idx] = app.copy(updateAvailable = false)
@@ -253,6 +271,7 @@ class MainActivity : AppCompatActivity() {
         activeCancellation?.cancel()
         installReceiver?.let { runCatching { unregisterReceiver(it) } }
         executor.shutdownNow()
+        checkExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -279,7 +298,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshSummary() {
         val pendingCount = apps.count { it.updateAvailable && !isAppUpdated(it) }
-        val isChecking = activeAppId != null || pendingQueue.isNotEmpty() || installingIds.isNotEmpty()
+        val isChecking = isParallelChecking || activeAppId != null || pendingQueue.isNotEmpty() || installingIds.isNotEmpty()
 
         tvPendingTitle.text = when {
             installingIds.isNotEmpty() -> "Installing update..."
@@ -341,12 +360,64 @@ class MainActivity : AppCompatActivity() {
             apps.filter { it.updateAvailable && !isAppUpdated(it) }.forEach { app ->
                 enqueueItem(app.id, true)
             }
-        } else {
-            apps.forEach { app ->
-                enqueueItem(app.id, false)
+            startNextInQueue()
+            return
+        }
+        if (isParallelChecking) return
+        isParallelChecking = true
+        refreshSummary()
+        tvStatus.text = "Syncing sources & checking updates..."
+
+        checkExecutor.execute {
+            runCatching {
+                val remoteJson = ApkUpdater.fetchHtml(AppStore.REMOTE_SOURCES_URL)
+                val merged = AppStore.mergeRemoteManifest(apps, remoteJson)
+                runOnUiThread {
+                    apps = merged
+                    AppStore.save(this, apps)
+                    rebuildDisplayedList()
+                }
+            }
+            val snapshot = apps.toList()
+            val latch = java.util.concurrent.CountDownLatch(snapshot.size)
+            for (app in snapshot) {
+                checkExecutor.execute {
+                    try {
+                        val now = System.currentTimeMillis()
+                        val release = ApkUpdater.resolveRemoteRelease(app.pageUrl, app.linkPattern)
+                        runOnUiThread {
+                            val idx = apps.indexOfFirst { it.id == app.id }
+                            if (idx >= 0) {
+                                if (release == null) {
+                                    apps[idx] = apps[idx].copy(lastCheckedAtMs = now)
+                                } else {
+                                    val installedVer = ApkUpdater.getInstalledVersion(this, apps[idx])
+                                    val hasUpdate = ApkUpdater.hasPendingUpdate(apps[idx], installedVer, release)
+                                    if (!hasUpdate) ApkUpdater.cancelNotification(this, apps[idx].name)
+                                    apps[idx] = apps[idx].copy(
+                                        lastCheckedAtMs = now,
+                                        lastRemoteModTag = release.modTag,
+                                        lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else apps[idx].lastRemoteSizeBytes,
+                                        updateAvailable = hasUpdate
+                                    )
+                                }
+                                AppStore.save(this, apps)
+                                rebuildDisplayedList()
+                            }
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        latch.countDown()
+                    }
+                }
+            }
+            latch.await()
+            isParallelChecking = false
+            runOnUiThread {
+                rebuildDisplayedList()
+                refreshSummary()
             }
         }
-        startNextInQueue()
     }
 
     private fun enqueueItem(appId: String, downloadAndInstall: Boolean) {
@@ -397,6 +468,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         installingIds.add(appId)
+        installingStartedAtMs[appId] = System.currentTimeMillis()
         rebuildDisplayedList()
         refreshSummary()
         tvStatus.text = "Installing ${app?.name ?: "update"}..."
@@ -418,6 +490,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (_: Exception) {
                 installingIds.remove(appId)
+                installingStartedAtMs.remove(appId)
                 runOnUiThread {
                     rebuildDisplayedList()
                     refreshSummary()
@@ -434,14 +507,20 @@ class MainActivity : AppCompatActivity() {
             return
         }
         installingIds.remove(appId)
+        installingStartedAtMs.remove(appId)
         val idx = apps.indexOfFirst { it.id == appId }
         if (status == PackageInstaller.STATUS_SUCCESS) {
             if (idx >= 0) {
                 val app = apps[idx]
                 ApkUpdater.cancelNotification(this, app.name)
                 val freshVer = ApkUpdater.getInstalledVersion(this, app) ?: app.lastApkVersionName
+                val freshCode = ApkUpdater.getInstalledVersionCode(this, app)
+                val freshCert = if (app.packageName.isNotBlank()) ApkUpdater.getInstalledCertSha256(this, app.packageName) else ""
                 apps[idx] = app.copy(
                     lastApkVersionName = freshVer,
+                    installedVersionCode = if (freshCode > 0L) freshCode else app.installedVersionCode,
+                    installedCertSha256 = freshCert.ifBlank { app.installedCertSha256 },
+                    lastInstalledModTag = app.lastRemoteModTag.ifBlank { app.lastInstalledModTag },
                     updateAvailable = false
                 )
                 AppStore.save(this, apps)
@@ -474,7 +553,7 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             try {
                 val now = System.currentTimeMillis()
-                val release = ApkUpdater.resolveRemoteRelease(app.pageUrl)
+                val release = ApkUpdater.resolveRemoteRelease(app.pageUrl, app.linkPattern)
                 val currentIdx = apps.indexOfFirst { it.id == appId }
                 if (currentIdx < 0) return@execute
 
@@ -564,6 +643,7 @@ class MainActivity : AppCompatActivity() {
                     val detectedPkg = ApkUpdater.getApkPackageName(this, dl.file)
                         ?.takeIf { it.isNotBlank() } ?: cur.packageName
                     val apkVerName = ApkUpdater.getApkVersionName(this, dl.file).orEmpty()
+                    val apkCert = ApkUpdater.getApkCertSha256(this, dl.file)
                     val prevLabel = cur.lastRemoteModTag.ifBlank {
                         if (installedVer != null) "v$installedVer" else "New"
                     }
@@ -578,6 +658,7 @@ class MainActivity : AppCompatActivity() {
                         lastRemoteModTag = release.modTag,
                         lastRemoteSizeBytes = dl.byteSize,
                         lastApkSha256 = dl.sha256,
+                        installedCertSha256 = apkCert.ifBlank { cur.installedCertSha256 },
                         lastNotifiedTag = release.modTag,
                         updateHistory = updatedHist,
                         updateAvailable = true
@@ -743,5 +824,58 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun showAddCustomAppDialog() {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val etName = android.widget.EditText(this).apply {
+            hint = "App Name (e.g. Spotify Mod)"
+            setSingleLine()
+        }
+        val etUrl = android.widget.EditText(this).apply {
+            hint = "Download Page / GitHub API URL"
+            setSingleLine()
+        }
+        val etPkg = android.widget.EditText(this).apply {
+            hint = "Package Name (optional, e.g. com.example.app)"
+            setSingleLine()
+        }
+        container.addView(etName)
+        container.addView(etUrl)
+        container.addView(etPkg)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Custom App")
+            .setView(container)
+            .setPositiveButton("Add") { _, _ ->
+                val name = etName.text.toString().trim()
+                val url = etUrl.text.toString().trim()
+                val pkg = etPkg.text.toString().trim()
+                if (name.isEmpty() || !url.startsWith("http")) {
+                    Toast.makeText(this, "Enter a valid name and http(s) URL", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val id = "custom_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_") + "_" + (System.currentTimeMillis() % 10000)
+                apps.add(
+                    AppSource(
+                        id = id,
+                        name = name,
+                        pageUrl = url,
+                        packageName = pkg,
+                        isCustom = true
+                    )
+                )
+                AppStore.save(this, apps)
+                rebuildDisplayedList()
+                refreshSummary()
+                selectTab(0)
+                queueChecks(downloadIfPending = false)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 }

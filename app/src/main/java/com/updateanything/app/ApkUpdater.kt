@@ -147,6 +147,7 @@ object ApkUpdater {
 
     fun hasPendingUpdate(app: AppSource, installedVer: String?, release: RemoteRelease): Boolean {
         if (installedVer == null) return true
+        if (app.lastInstalledModTag.isNotBlank() && app.lastInstalledModTag == release.modTag) return false
         val remoteVer = extractVersionFromUrl(release.apkUrl) ?: extractVersionFromUrl(release.modTag)
         if (!isUpdateAvailable(installedVer, remoteVer)) return false
         val modChanged = app.lastRemoteModTag.isNotBlank() && app.lastRemoteModTag != release.modTag
@@ -169,6 +170,13 @@ object ApkUpdater {
             else -> listOf(source.packageName)
         }.filter { it.isNotBlank() }.distinct()
 
+        if (source.installedCertSha256.isNotBlank()) {
+            for (pkg in candidates) {
+                if (getInstalledCertSha256(context, pkg) == source.installedCertSha256) {
+                    return pkg
+                }
+            }
+        }
         for (pkg in candidates) {
             try {
                 pm.getPackageInfo(pkg, 0)
@@ -233,6 +241,50 @@ object ApkUpdater {
         }
     }
 
+    fun getInstalledVersionCode(context: Context, source: AppSource): Long {
+        val resolved = resolvePackage(context, source) ?: return 0L
+        return try {
+            val info = context.packageManager.getPackageInfo(resolved, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun getInstalledCertSha256(context: Context, pkg: String): String {
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+            val info = pm.getPackageInfo(pkg, flags)
+            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return ""
+            MessageDigest.getInstance("SHA-256").digest(sigBytes).joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun getApkCertSha256(context: Context, apkFile: File): String {
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+            val info = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return ""
+            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return ""
+            MessageDigest.getInstance("SHA-256").digest(sigBytes).joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     fun getApkPackageName(context: Context, apkFile: File): String? {
         return try {
             context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.packageName
@@ -290,7 +342,7 @@ object ApkUpdater {
         }
     }
 
-    private fun fetchHtml(url: String): String {
+    fun fetchHtml(url: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 15_000
@@ -347,18 +399,27 @@ object ApkUpdater {
         }
     }
 
-    fun resolveRemoteRelease(pageUrl: String): RemoteRelease? {
+    fun resolveRemoteRelease(pageUrl: String, linkPattern: String = ""): RemoteRelease? {
         if (pageUrl.contains("api.github.com/repos/")) {
             val jsonStr = fetchHtml(pageUrl)
             return extractGitHubRelease(jsonStr)
         }
         val html = fetchHtml(pageUrl)
-        val mfPage = extractMediaFirePageUrl(html, pageUrl)
+        val customMatch = if (linkPattern.isNotBlank()) {
+            runCatching { Regex(linkPattern, RegexOption.IGNORE_CASE).find(html)?.value }.getOrNull()
+        } else {
+            null
+        }
+        val mfPage = if (customMatch?.contains("mediafire.com", ignoreCase = true) == true) {
+            customMatch
+        } else {
+            extractMediaFirePageUrl(html, pageUrl)
+        }
         val apkUrl = if (mfPage != null) {
             val mfHtml = fetchHtml(mfPage)
-            extractMediaFireDirectUrl(mfHtml) ?: extractDirectApkUrl(html)
+            extractMediaFireDirectUrl(mfHtml) ?: customMatch ?: extractDirectApkUrl(html)
         } else {
-            extractDirectApkUrl(html)
+            customMatch ?: extractDirectApkUrl(html)
         } ?: return null
 
         val fileName = extractFileNameFromUrl(apkUrl)
