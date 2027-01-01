@@ -291,11 +291,17 @@ class MainActivity : AppCompatActivity() {
         tvInstallPermStatus.setTextColor(
             ContextCompat.getColor(this, if (allowed) R.color.accent_lime else R.color.text_secondary)
         )
-        tvTrackedSummary.text = apps.joinToString("\n") { app ->
-            val v = ApkUpdater.getInstalledVersion(this, app)
-            val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
-            "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
-        }
+        val snapshot = apps.toList()
+        Thread {
+            val summary = snapshot.joinToString("\n") { app ->
+                val v = ApkUpdater.getInstalledVersion(this, app)
+                val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
+                "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
+            }
+            runOnUiThread {
+                tvTrackedSummary.text = summary
+            }
+        }.start()
     }
 
     private fun updateIntervalButtonText() {
@@ -642,6 +648,7 @@ class MainActivity : AppCompatActivity() {
         if (status == PackageInstaller.STATUS_SUCCESS) {
             if (idx >= 0) {
                 val app = apps[idx]
+                ApkUpdater.invalidatePackageCache(app.id)
                 ApkUpdater.cancelNotification(this, app.name)
                 val freshVer = ApkUpdater.getInstalledVersion(this, app) ?: app.lastApkVersionName
                 val freshCode = ApkUpdater.getInstalledVersionCode(this, app)

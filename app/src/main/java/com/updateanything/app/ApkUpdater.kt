@@ -18,9 +18,12 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 object ApkUpdater {
+    private val resolvedPkgCache = ConcurrentHashMap<String, String>()
+    private val iconCache = ConcurrentHashMap<String, Drawable>()
     private val APK_REGEX = Regex("""https?://[^"'<>]+\.apk""", RegexOption.IGNORE_CASE)
     private val MEDIAFIRE_INSTAPRO2_REGEX = Regex(
         """https?://(?:www\.)?mediafire\.com/file[^"'\s<>,]*InstaPro2[^"'\s<>,]*/file""",
@@ -177,7 +180,30 @@ object ApkUpdater {
         return !sameInstalledApk
     }
 
+    fun invalidatePackageCache(appId: String) {
+        resolvedPkgCache.remove(appId)
+        iconCache.remove(appId)
+    }
+
     private fun resolvePackage(context: Context, source: AppSource): String? {
+        resolvedPkgCache[source.id]?.let { cached ->
+            if (cached.isNotEmpty()) {
+                try {
+                    context.packageManager.getPackageInfo(cached, 0)
+                    return cached
+                } catch (_: Exception) {
+                    resolvedPkgCache.remove(source.id)
+                }
+            }
+        }
+        val found = resolvePackageUncached(context, source)
+        if (!found.isNullOrBlank()) {
+            resolvedPkgCache[source.id] = found
+        }
+        return found
+    }
+
+    private fun resolvePackageUncached(context: Context, source: AppSource): String? {
         val pm = context.packageManager
         val candidates = when (source.id) {
             "instapro2" -> listOf(source.packageName, "com.instapro2", "com.instapro2.android", "com.instapro.two")
@@ -318,9 +344,10 @@ object ApkUpdater {
     }
 
     fun getAppIcon(context: Context, source: AppSource): Drawable? {
+        iconCache[source.id]?.let { return it }
         val pm = context.packageManager
         val resolved = resolvePackage(context, source) ?: return null
-        return try {
+        val drawable = try {
             pm.getApplicationIcon(resolved)
         } catch (_: Exception) {
             try {
@@ -329,6 +356,8 @@ object ApkUpdater {
                 null
             }
         }
+        if (drawable != null) iconCache[source.id] = drawable
+        return drawable
     }
 
     @Suppress("DEPRECATION")
