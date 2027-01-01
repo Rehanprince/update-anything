@@ -8,7 +8,6 @@ object AppPrefs {
     private const val KEY_CHECK_INTERVAL_MIN = "check_interval_min"
     private const val KEY_QUIET_HOURS = "quiet_hours"
     private const val KEY_AUTO_DELETE = "auto_delete_after_install"
-    private const val KEY_PREFER_SHIZUKU = "prefer_shizuku"
 
     fun isWifiOnly(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_WIFI_ONLY, false)
@@ -36,13 +35,6 @@ object AppPrefs {
 
     fun setAutoDeleteEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_DELETE, enabled).apply()
-    }
-
-    fun isPreferShizuku(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PREFER_SHIZUKU, false)
-
-    fun setPreferShizuku(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_PREFER_SHIZUKU, enabled).apply()
     }
 
     fun isCurrentlyQuietHours(hourOfDay24: Int): Boolean =

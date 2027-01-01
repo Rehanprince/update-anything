@@ -79,7 +79,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchWifiOnly: SwitchMaterial
     private lateinit var switchAutoDelete: SwitchMaterial
     private lateinit var switchQuietHours: SwitchMaterial
-    private lateinit var switchShizuku: SwitchMaterial
     private lateinit var btnCheckInterval: MaterialButton
     private lateinit var btnClearCache: MaterialButton
 
@@ -181,7 +180,6 @@ class MainActivity : AppCompatActivity() {
         switchWifiOnly = findViewById(R.id.switchWifiOnly)
         switchAutoDelete = findViewById(R.id.switchAutoDelete)
         switchQuietHours = findViewById(R.id.switchQuietHours)
-        switchShizuku = findViewById(R.id.switchShizuku)
         btnCheckInterval = findViewById(R.id.btnCheckInterval)
         btnClearCache = findViewById(R.id.btnClearCache)
 
@@ -221,10 +219,6 @@ class MainActivity : AppCompatActivity() {
         switchQuietHours.isChecked = AppPrefs.isQuietHoursEnabled(this)
         switchQuietHours.setOnCheckedChangeListener { _, checked ->
             AppPrefs.setQuietHoursEnabled(this, checked)
-        }
-        switchShizuku.isChecked = AppPrefs.isPreferShizuku(this)
-        switchShizuku.setOnCheckedChangeListener { _, checked ->
-            AppPrefs.setPreferShizuku(this, checked)
         }
         updateIntervalButtonText()
         btnCheckInterval.setOnClickListener {
@@ -330,12 +324,11 @@ class MainActivity : AppCompatActivity() {
             val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
             "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
         }
-        val shizukuStatus = if (ShizukuHelper.isShizukuInstalled(this)) "Installed" else "Not installed"
         tvInstallPermStatus.text = (if (allowed) {
-            "Install unknown apps: Allowed\n"
+            "Install unknown apps: Allowed\n\n"
         } else {
-            "Install unknown apps: Not allowed yet\n"
-        }) + "Shizuku: $shizukuStatus\n\nTracked apps:\n$trackedSummary"
+            "Install unknown apps: Not allowed yet\n\n"
+        }) + "Tracked apps:\n$trackedSummary"
         val cacheBytes = ApkUpdater.getCacheSizeBytes(this)
         val cacheLabel = ApkUpdater.formatFileSize(cacheBytes).ifEmpty { "0 MB" }
         btnClearCache.text = "Clear Cache ($cacheLabel)"
@@ -942,14 +935,8 @@ class MainActivity : AppCompatActivity() {
 
                 activeAppId = null
                 activeCancellation = null
-                if (AppPrefs.isPreferShizuku(this) && ShizukuHelper.trySilentInstall(dl.file)) {
-                    runOnUiThread {
-                        handleInstallCallback(appId, PackageInstaller.STATUS_SUCCESS, null, null)
-                    }
-                } else {
-                    runOnUiThread {
-                        launchSessionInstall(appId, dl.file)
-                    }
+                runOnUiThread {
+                    launchSessionInstall(appId, dl.file)
                 }
             } catch (_: ApkUpdater.CancelledException) {
                 activeAppId = null
