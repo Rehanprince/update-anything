@@ -172,7 +172,11 @@ object ApkUpdater {
         for (pkg in candidates) {
             try {
                 pm.getPackageInfo(pkg, 0)
-                if (source.id == "snapchatpro" && pkg == "com.snapchat.android" && !isSideloadedNonPlayStore(pm, pkg)) {
+                if (source.id == "snapchatpro" &&
+                    pkg == "com.snapchat.android" &&
+                    source.lastApkVersionName.isBlank() &&
+                    !isSideloadedNonPlayStore(pm, pkg)
+                ) {
                     continue
                 }
                 return pkg
@@ -182,7 +186,7 @@ object ApkUpdater {
         if (source.id == "snapchatpro") {
             try {
                 pm.getPackageInfo("com.snapchat.android", 0)
-                if (isSideloadedNonPlayStore(pm, "com.snapchat.android")) {
+                if (source.lastApkVersionName.isNotBlank() || isSideloadedNonPlayStore(pm, "com.snapchat.android")) {
                     return "com.snapchat.android"
                 }
             } catch (_: Exception) {
@@ -190,13 +194,14 @@ object ApkUpdater {
         }
         if (source.id != "instapro2" && source.id != "youtubepro" && source.id != "snapchatpro") return null
         return try {
-            val apps = pm.getInstalledApplications(0)
+            val apps = pm.getInstalledApplications(PackageManager.MATCH_ALL)
             apps.firstOrNull { app ->
                 val pkg = app.packageName.lowercase()
                 val label = pm.getApplicationLabel(app).toString().lowercase()
                 when (source.id) {
                     "instapro2" -> pkg.contains("instapro2") || label.contains("instapro 2") || label.contains("instapro2") || label.contains("insta pro 2")
-                    "snapchatpro" -> label.contains("snapchat pro") || label.contains("snapchatpro") || (pkg != "com.snapchat.android" && (pkg == "com.snapchat" || pkg.contains("snapchatpro") || pkg.contains("snapchat.pro")))
+                    "snapchatpro" -> label.contains("snapchat pro") || label.contains("snapchatpro") ||
+                        (pkg != "com.snapchat.android" && (pkg.contains("snapchat") || label == "snapchat"))
                     else -> pkg.contains("youtubepro") || pkg.contains("ytpro") || label.contains("youtube pro") || label.contains("youtubepro")
                 }
             }?.packageName
@@ -215,7 +220,7 @@ object ApkUpdater {
             }
             installer != "com.android.vending"
         } catch (_: Exception) {
-            false
+            true
         }
     }
 

@@ -45,33 +45,34 @@ class UpdateWorker(
                         )
                         changed = true
                     }
-                    try {
-                        val dl = ApkUpdater.downloadApk(applicationContext, release.apkUrl)
-                        val detectedPkg = ApkUpdater.getApkPackageName(applicationContext, dl.file)
-                            ?.takeIf { it.isNotBlank() } ?: app.packageName
-                        val apkVerName = ApkUpdater.getApkVersionName(applicationContext, dl.file).orEmpty()
-                        val prevLabel = app.lastRemoteModTag.ifBlank {
-                            if (installedVer != null) "v$installedVer" else "New"
+                    // Only background-download once per new modTag when the app is already installed
+                    if (installedVer != null && app.lastNotifiedTag != release.modTag) {
+                        try {
+                            val dl = ApkUpdater.downloadApk(applicationContext, release.apkUrl)
+                            val detectedPkg = ApkUpdater.getApkPackageName(applicationContext, dl.file)
+                                ?.takeIf { it.isNotBlank() } ?: app.packageName
+                            val apkVerName = ApkUpdater.getApkVersionName(applicationContext, dl.file).orEmpty()
+                            val prevLabel = app.lastRemoteModTag.ifBlank { "v$installedVer" }
+                            val newLabel = release.modTag.ifBlank { "v$apkVerName" }
+                            val entry = "$prevLabel → $newLabel • ${ApkUpdater.formatTimestamp(now)}"
+                            val updatedHist = (listOf(entry) + app.updateHistory).distinct().take(10)
+                            apps[i] = apps[i].copy(
+                                packageName = detectedPkg,
+                                lastApkUrl = release.apkUrl,
+                                lastApkVersionName = apkVerName,
+                                lastCheckedAtMs = now,
+                                lastRemoteModTag = release.modTag,
+                                lastRemoteSizeBytes = dl.byteSize,
+                                lastApkSha256 = dl.sha256,
+                                lastNotifiedTag = release.modTag,
+                                updateHistory = updatedHist,
+                                updateAvailable = true
+                            )
+                            changed = true
+                            notifyUpdateReady(app.name, release.modTag, dl.file)
+                        } catch (_: Exception) {
+                            // Keep the "Update Available" notification even if background download is interrupted
                         }
-                        val newLabel = release.modTag.ifBlank { "v$apkVerName" }
-                        val entry = "$prevLabel → $newLabel • ${ApkUpdater.formatTimestamp(now)}"
-                        val updatedHist = (listOf(entry) + app.updateHistory).distinct().take(10)
-                        apps[i] = apps[i].copy(
-                            packageName = detectedPkg,
-                            lastApkUrl = release.apkUrl,
-                            lastApkVersionName = apkVerName,
-                            lastCheckedAtMs = now,
-                            lastRemoteModTag = release.modTag,
-                            lastRemoteSizeBytes = dl.byteSize,
-                            lastApkSha256 = dl.sha256,
-                            lastNotifiedTag = release.modTag,
-                            updateHistory = updatedHist,
-                            updateAvailable = true
-                        )
-                        changed = true
-                        notifyUpdateReady(app.name, release.modTag, dl.file)
-                    } catch (_: Exception) {
-                        // Keep the "Update Available" notification even if background download is interrupted
                     }
                 } else {
                     ApkUpdater.cancelNotification(applicationContext, app.name)
