@@ -445,11 +445,13 @@ object ApkUpdater {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
         val candidate = File(dir, release.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_"))
         if (!candidate.exists() || candidate.length() < 1024L) return null
+        if (release.contentLengthBytes > 0L && candidate.length() != release.contentLengthBytes) return null
         val header = ByteArray(4)
         val okHeader = runCatching {
             FileInputStream(candidate).use { it.read(header) == 4 && isValidZipHeader(header) }
         }.getOrDefault(false)
         if (!okHeader) return null
+        if (getApkPackageName(context, candidate).isNullOrBlank()) return null
         if (app.lastApkSha256.isNotBlank()) {
             val actual = runCatching { sha256File(candidate) }.getOrDefault("")
             if (actual != app.lastApkSha256) return null
