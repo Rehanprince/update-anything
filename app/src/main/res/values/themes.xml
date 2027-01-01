@@ -2,6 +2,7 @@
     <style name="Theme.UpdateAnything" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@color/bg_charcoal</item>
         <item name="colorPrimary">@color/accent_blue</item>
+        <item name="colorSecondary">@color/accent_lime</item>
         <item name="colorOnPrimary">@color/on_accent</item>
         <item name="colorSurface">@color/bg_charcoal</item>
         <item name="colorSurfaceContainerLow">@color/surface_card</item>
