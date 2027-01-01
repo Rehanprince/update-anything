@@ -31,31 +31,52 @@ class UpdateWorker(
 
         for (i in apps.indices) {
             val app = apps[i]
+            if (!app.autoCheckEnabled) continue
             try {
                 val now = System.currentTimeMillis()
                 val release = ApkUpdater.resolveRemoteRelease(app)
                 if (release == null) {
-                    apps[i] = app.copy(lastCheckedAtMs = now)
+                    apps[i] = app.copy(
+                        lastCheckedAtMs = now,
+                        lastError = "No APK link found",
+                        consecutiveFailures = app.consecutiveFailures + 1
+                    )
+                    changed = true
+                    continue
+                }
+                if (app.ignoredModTag.isNotBlank() && app.ignoredModTag == release.modTag) {
+                    apps[i] = app.copy(
+                        lastCheckedAtMs = now,
+                        lastError = "",
+                        consecutiveFailures = 0,
+                        updateAvailable = false
+                    )
                     changed = true
                     continue
                 }
                 val installedVer = ApkUpdater.getInstalledVersion(applicationContext, app)
+                val shouldNotify = !app.mutedNotifications &&
+                    !(AppPrefs.isQuietHoursEnabled(applicationContext) &&
+                        AppPrefs.isCurrentlyQuietHours(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)))
                 if (ApkUpdater.hasPendingUpdate(app, installedVer, release)) {
                     if (app.lastNotifiedTag != release.modTag || !app.updateAvailable) {
-                        if (app.lastNotifiedTag != release.modTag) {
+                        if (app.lastNotifiedTag != release.modTag && shouldNotify) {
                             notifyUpdateAvailable(app.name, release)
                         }
                         apps[i] = app.copy(
                             lastCheckedAtMs = now,
                             lastRemoteModTag = release.modTag,
                             lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else app.lastRemoteSizeBytes,
+                            changelog = release.changelog.ifBlank { app.changelog },
                             lastNotifiedTag = release.modTag,
+                            lastError = "",
+                            consecutiveFailures = 0,
                             updateAvailable = true
                         )
                         changed = true
                     }
                     // Only background-download once per new modTag when the app is already installed
-                    if (installedVer != null && app.lastNotifiedTag != release.modTag) {
+                    if (installedVer != null && app.lastNotifiedTag != release.modTag && ApkUpdater.hasEnoughStorage(applicationContext, release.contentLengthBytes)) {
                         try {
                             val dl = ApkUpdater.downloadApk(applicationContext, release.apkUrl)
                             val detectedPkg = ApkUpdater.getApkPackageName(applicationContext, dl.file)
@@ -73,12 +94,15 @@ class UpdateWorker(
                                 lastRemoteModTag = release.modTag,
                                 lastRemoteSizeBytes = dl.byteSize,
                                 lastApkSha256 = dl.sha256,
+                                changelog = release.changelog.ifBlank { app.changelog },
                                 lastNotifiedTag = release.modTag,
+                                lastError = "",
+                                consecutiveFailures = 0,
                                 updateHistory = updatedHist,
                                 updateAvailable = true
                             )
                             changed = true
-                            notifyUpdateReady(app.name, release.modTag, dl.file)
+                            if (shouldNotify) notifyUpdateReady(app.name, release.modTag, dl.file)
                         } catch (_: Exception) {
                             // Keep the "Update Available" notification even if background download is interrupted
                         }
@@ -89,17 +113,25 @@ class UpdateWorker(
                         lastCheckedAtMs = now,
                         lastRemoteModTag = release.modTag,
                         lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else app.lastRemoteSizeBytes,
+                        changelog = release.changelog.ifBlank { app.changelog },
+                        lastError = "",
+                        consecutiveFailures = 0,
                         updateAvailable = false
                     )
                     changed = true
                 }
-            } catch (_: Exception) {
-                // Continue checking remaining apps
+            } catch (e: Exception) {
+                apps[i] = app.copy(
+                    lastError = e.message?.take(80) ?: "Network error",
+                    consecutiveFailures = app.consecutiveFailures + 1
+                )
+                changed = true
             }
         }
 
         if (changed) {
             AppStore.save(applicationContext, apps)
+            UpdateWidgetProvider.refreshAll(applicationContext)
         }
         return Result.success()
     }

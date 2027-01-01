@@ -2,7 +2,9 @@ package com.updateanything.app
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -11,15 +13,19 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -38,6 +44,7 @@ import androidx.work.WorkManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.switchmaterial.SwitchMaterial
 import java.io.File
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -65,6 +72,50 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navSettings: LinearLayout
     private lateinit var tvInstallPermStatus: TextView
     private lateinit var tvUpdateHistory: TextView
+    private lateinit var etSearchApps: EditText
+    private lateinit var btnFilterAll: MaterialButton
+    private lateinit var btnFilterUpdates: MaterialButton
+    private lateinit var btnFilterInstalled: MaterialButton
+    private lateinit var switchWifiOnly: SwitchMaterial
+    private lateinit var switchAutoDelete: SwitchMaterial
+    private lateinit var switchQuietHours: SwitchMaterial
+    private lateinit var switchShizuku: SwitchMaterial
+    private lateinit var btnCheckInterval: MaterialButton
+    private lateinit var btnClearCache: MaterialButton
+
+    private var searchQuery: String = ""
+    private var filterMode: Int = 0 // 0=All, 1=Updates, 2=Installed
+    @Volatile
+    private var lastSpeedLabel: String = ""
+    private var cancelDlReceiver: BroadcastReceiver? = null
+
+    private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { it.write(AppStore.toJsonString(apps).toByteArray()) }
+                Toast.makeText(this, "Backup exported!", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                val (loaded, _) = AppStore.parseJsonWithMigration(json)
+                apps = loaded
+                AppStore.save(this, apps)
+                UpdateWidgetProvider.refreshAll(this)
+                rebuildDisplayedList()
+                refreshSummary()
+                Toast.makeText(this, "Backup imported (${apps.size} apps)", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "Invalid backup file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val checkExecutor = Executors.newFixedThreadPool(3)
@@ -123,6 +174,79 @@ class MainActivity : AppCompatActivity() {
         navSettings = findViewById(R.id.navSettings)
         tvInstallPermStatus = findViewById(R.id.tvInstallPermStatus)
         tvUpdateHistory = findViewById(R.id.tvUpdateHistory)
+        etSearchApps = findViewById(R.id.etSearchApps)
+        btnFilterAll = findViewById(R.id.btnFilterAll)
+        btnFilterUpdates = findViewById(R.id.btnFilterUpdates)
+        btnFilterInstalled = findViewById(R.id.btnFilterInstalled)
+        switchWifiOnly = findViewById(R.id.switchWifiOnly)
+        switchAutoDelete = findViewById(R.id.switchAutoDelete)
+        switchQuietHours = findViewById(R.id.switchQuietHours)
+        switchShizuku = findViewById(R.id.switchShizuku)
+        btnCheckInterval = findViewById(R.id.btnCheckInterval)
+        btnClearCache = findViewById(R.id.btnClearCache)
+
+        etSearchApps.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString().orEmpty().trim()
+                rebuildDisplayedList()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        btnFilterAll.setOnClickListener { updateFilterMode(0) }
+        btnFilterUpdates.setOnClickListener { updateFilterMode(1) }
+        btnFilterInstalled.setOnClickListener { updateFilterMode(2) }
+        updateFilterMode(0)
+
+        switchWifiOnly.isChecked = AppPrefs.isWifiOnly(this)
+        switchWifiOnly.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setWifiOnly(this, checked)
+            scheduleBackgroundChecks()
+        }
+        switchAutoDelete.isChecked = AppPrefs.isAutoDeleteEnabled(this)
+        switchAutoDelete.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setAutoDeleteEnabled(this, checked)
+        }
+        switchQuietHours.isChecked = AppPrefs.isQuietHoursEnabled(this)
+        switchQuietHours.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setQuietHoursEnabled(this, checked)
+        }
+        switchShizuku.isChecked = AppPrefs.isPreferShizuku(this)
+        switchShizuku.setOnCheckedChangeListener { _, checked ->
+            AppPrefs.setPreferShizuku(this, checked)
+        }
+        updateIntervalButtonText()
+        btnCheckInterval.setOnClickListener {
+            val options = listOf(15L, 60L, 360L, 1440L, 0L)
+            val cur = AppPrefs.getCheckIntervalMinutes(this)
+            val next = options[(options.indexOf(cur) + 1) % options.size]
+            AppPrefs.setCheckIntervalMinutes(this, next)
+            updateIntervalButtonText()
+            scheduleBackgroundChecks()
+        }
+        btnClearCache.setOnClickListener {
+            val removed = ApkUpdater.clearApkCache(this)
+            refreshSettingsTab()
+            Toast.makeText(this, "Cleared $removed cached file(s)", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<MaterialButton>(R.id.btnExportBackup).setOnClickListener {
+            exportLauncher.launch("update_anything_backup.json")
+        }
+        findViewById<MaterialButton>(R.id.btnImportBackup).setOnClickListener {
+            importLauncher.launch(arrayOf("application/json", "*/*"))
+        }
+
+        cancelDlReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                activeCancellation?.cancel()
+            }
+        }
+        ContextCompat.registerReceiver(
+            this,
+            cancelDlReceiver,
+            IntentFilter(DownloadKeepAliveService.ACTION_CANCEL_DL),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         apps = AppStore.load(this)
 
@@ -184,18 +308,50 @@ class MainActivity : AppCompatActivity() {
         if (tabIndex == 1) {
             refreshHistoryTab()
         } else if (tabIndex == 2) {
-            val allowed = packageManager.canRequestPackageInstalls()
-            val trackedSummary = apps.joinToString("\n") { app ->
-                val v = ApkUpdater.getInstalledVersion(this, app)
-                val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
-                "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
-            }
-            tvInstallPermStatus.text = (if (allowed) {
-                "Install unknown apps: Allowed\n\n"
-            } else {
-                "Install unknown apps: Not allowed yet (required to install updates)\n\n"
-            }) + "Tracked apps:\n$trackedSummary"
+            refreshSettingsTab()
         }
+    }
+
+    private fun refreshSettingsTab() {
+        val allowed = packageManager.canRequestPackageInstalls()
+        val trackedSummary = apps.joinToString("\n") { app ->
+            val v = ApkUpdater.getInstalledVersion(this, app)
+            val pkgNote = if (app.packageName.isNotBlank()) " (${app.packageName})" else ""
+            "• ${app.name}: " + (if (v != null) "v$v$pkgNote" else "Not installed")
+        }
+        val shizukuStatus = if (ShizukuHelper.isShizukuInstalled(this)) "Installed" else "Not installed"
+        tvInstallPermStatus.text = (if (allowed) {
+            "Install unknown apps: Allowed\n"
+        } else {
+            "Install unknown apps: Not allowed yet\n"
+        }) + "Shizuku: $shizukuStatus\n\nTracked apps:\n$trackedSummary"
+        val cacheBytes = ApkUpdater.getCacheSizeBytes(this)
+        val cacheLabel = ApkUpdater.formatFileSize(cacheBytes).ifEmpty { "0 MB" }
+        btnClearCache.text = "Clear Cache ($cacheLabel)"
+    }
+
+    private fun updateIntervalButtonText() {
+        val mins = AppPrefs.getCheckIntervalMinutes(this)
+        btnCheckInterval.text = when (mins) {
+            0L -> "Off"
+            60L -> "Every 1h"
+            360L -> "Every 6h"
+            1440L -> "Every 24h"
+            else -> "Every 15m"
+        }
+    }
+
+    private fun updateFilterMode(mode: Int) {
+        filterMode = mode
+        val lime = ContextCompat.getColor(this, R.color.accent_lime)
+        val sec = ContextCompat.getColor(this, R.color.text_secondary)
+        val buttons = listOf(btnFilterAll, btnFilterUpdates, btnFilterInstalled)
+        buttons.forEachIndexed { idx, btn ->
+            val active = idx == mode
+            btn.setTextColor(if (active) lime else sec)
+            btn.strokeColor = ColorStateList.valueOf(if (active) lime else Color.parseColor("#44FFFFFF"))
+        }
+        rebuildDisplayedList()
     }
 
     private fun refreshHistoryTab() {
@@ -272,6 +428,7 @@ class MainActivity : AppCompatActivity() {
         pendingQueue.clear()
         activeCancellation?.cancel()
         installReceiver?.let { runCatching { unregisterReceiver(it) } }
+        cancelDlReceiver?.let { runCatching { unregisterReceiver(it) } }
         executor.shutdownNow()
         checkExecutor.shutdownNow()
         super.onDestroy()
@@ -293,9 +450,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rebuildDisplayedList() {
-        displayedApps = apps.sortedBy { if (hasVisibleUpdate(it)) 0 else 1 }
+        displayedApps = apps
+            .filter { app ->
+                val matchesSearch = searchQuery.isEmpty() || app.name.contains(searchQuery, ignoreCase = true)
+                val matchesFilter = when (filterMode) {
+                    1 -> hasVisibleUpdate(app)
+                    2 -> ApkUpdater.getInstalledVersion(this, app) != null
+                    else -> true
+                }
+                matchesSearch && matchesFilter
+            }
+            .sortedBy { if (hasVisibleUpdate(it)) 0 else 1 }
         tvEmptyState.visibility = if (displayedApps.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
+        UpdateWidgetProvider.refreshAll(this)
     }
 
     private fun refreshSummary() {
@@ -344,10 +512,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleBackgroundChecks() {
+        val mins = AppPrefs.getCheckIntervalMinutes(this)
+        if (mins <= 0L) {
+            WorkManager.getInstance(this).cancelUniqueWork("update_anything_periodic")
+            return
+        }
+        val netType = if (AppPrefs.isWifiOnly(this)) NetworkType.UNMETERED else NetworkType.CONNECTED
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiredNetworkType(netType)
             .build()
-        val request = PeriodicWorkRequestBuilder<UpdateWorker>(15, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<UpdateWorker>(mins, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
@@ -518,6 +692,14 @@ class MainActivity : AppCompatActivity() {
                 val freshVer = ApkUpdater.getInstalledVersion(this, app) ?: app.lastApkVersionName
                 val freshCode = ApkUpdater.getInstalledVersionCode(this, app)
                 val freshCert = if (app.packageName.isNotBlank()) ApkUpdater.getInstalledCertSha256(this, app.packageName) else ""
+                if (AppPrefs.isAutoDeleteEnabled(this)) {
+                    val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                    dir?.listFiles()?.forEach { f ->
+                        if (f.name.endsWith(".apk") && !f.name.startsWith("rollback_") && f.name == ApkUpdater.extractFileNameFromUrl(app.lastApkUrl)) {
+                            f.delete()
+                        }
+                    }
+                }
                 apps[idx] = app.copy(
                     lastApkVersionName = freshVer,
                     installedVersionCode = if (freshCode > 0L) freshCode else app.installedVersionCode,
@@ -560,7 +742,11 @@ class MainActivity : AppCompatActivity() {
                 if (currentIdx < 0) return@execute
 
                 if (release == null) {
-                    apps[currentIdx] = apps[currentIdx].copy(lastCheckedAtMs = now)
+                    apps[currentIdx] = apps[currentIdx].copy(
+                        lastCheckedAtMs = now,
+                        lastError = "No APK link found",
+                        consecutiveFailures = apps[currentIdx].consecutiveFailures + 1
+                    )
                     AppStore.save(this, apps)
                     activeAppId = null
                     activeCancellation = null
@@ -572,12 +758,19 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val installedVer = ApkUpdater.getInstalledVersion(this, apps[currentIdx])
-                val hasUpdate = ApkUpdater.hasPendingUpdate(apps[currentIdx], installedVer, release)
+                val hasUpdate = if (apps[currentIdx].ignoredModTag.isNotBlank() && apps[currentIdx].ignoredModTag == release.modTag) {
+                    false
+                } else {
+                    ApkUpdater.hasPendingUpdate(apps[currentIdx], installedVer, release)
+                }
 
                 apps[currentIdx] = apps[currentIdx].copy(
                     lastCheckedAtMs = now,
                     lastRemoteModTag = release.modTag,
                     lastRemoteSizeBytes = if (release.contentLengthBytes > 0) release.contentLengthBytes else apps[currentIdx].lastRemoteSizeBytes,
+                    changelog = release.changelog.ifBlank { apps[currentIdx].changelog },
+                    lastError = "",
+                    consecutiveFailures = 0,
                     updateAvailable = hasUpdate
                 )
                 AppStore.save(this, apps)
@@ -618,42 +811,76 @@ class MainActivity : AppCompatActivity() {
                     "Download continues safely in background"
                 )
 
-                val dl = try {
-                    ApkUpdater.downloadApk(this, release.apkUrl, cancellation) { percent, doneBytes, totalBytes ->
+                if (!ApkUpdater.hasEnoughStorage(this, release.contentLengthBytes)) {
+                    activeAppId = null
+                    activeCancellation = null
                     runOnUiThread {
-                        val doneLabel = ApkUpdater.formatFileSize(doneBytes).ifEmpty { "0 MB" }
-                        val totalLabel = ApkUpdater.formatFileSize(totalBytes)
-                        if (percent >= 0) {
-                            bannerProgressRing.isIndeterminate = false
-                            bannerProgressRing.progress = percent
-                            tvStatus.text = if (totalLabel.isNotEmpty()) {
-                                "${app.name} • $doneLabel / $totalLabel"
-                            } else {
-                                "Downloading ${app.name} ($percent%)"
+                        tvStatus.text = "${app.name}: not enough free storage"
+                        Toast.makeText(this, "Not enough free storage space", Toast.LENGTH_LONG).show()
+                        startNextInQueue()
+                    }
+                    return@execute
+                }
+
+                // Archive current cached APK to rollback vault before overwriting
+                val prevApk = ApkUpdater.findCachedValidApk(this, apps[currentIdx], release)
+                if (prevApk == null) {
+                    val oldFileName = ApkUpdater.extractFileNameFromUrl(apps[currentIdx].lastApkUrl)
+                    if (oldFileName.isNotBlank()) {
+                        val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                        val oldFile = dir?.let { File(it, oldFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")) }
+                        if (oldFile != null && oldFile.exists()) {
+                            val vaultPath = ApkUpdater.copyToRollbackVault(this, appId, oldFile)
+                            if (vaultPath.isNotBlank()) {
+                                apps[currentIdx] = apps[currentIdx].copy(
+                                    rollbackApkPath = vaultPath,
+                                    rollbackModTag = apps[currentIdx].lastRemoteModTag
+                                )
+                                AppStore.save(this, apps)
                             }
-                        } else {
-                            bannerProgressRing.isIndeterminate = true
-                            tvStatus.text = "Downloading ${app.name} • $doneLabel"
-                        }
-                        val dispPos = displayedApps.indexOfFirst { it.id == appId }
-                        val vh = if (dispPos >= 0) recycler.findViewHolderForAdapterPosition(dispPos) as? AppAdapter.VH else null
-                        vh?.let {
-                            it.progressRing.visibility = View.VISIBLE
-                            if (percent >= 0) {
-                                it.progressRing.isIndeterminate = false
-                                it.progressRing.progress = percent
-                                it.tvLast.text = if (totalLabel.isNotEmpty()) {
-                                    "$totalLabel • Downloading ($percent%)"
-                                } else {
-                                    "Downloading ($percent%)"
-                                }
-                            } else {
-                                it.progressRing.isIndeterminate = true
-                                it.tvLast.text = "Downloading ($doneLabel)"
-                            }
-                            it.btnUpdate.text = "Cancel"
                         }
                     }
+                }
+
+                val dl = try {
+                    lastSpeedLabel = ""
+                    ApkUpdater.downloadApk(
+                        this,
+                        release.apkUrl,
+                        cancellation,
+                        onSpeed = { bps, eta ->
+                            lastSpeedLabel = ApkUpdater.formatSpeedAndEta(bps, eta)
+                        }
+                    ) { percent, doneBytes, totalBytes ->
+                        val speedSuffix = if (lastSpeedLabel.isNotBlank()) " • $lastSpeedLabel" else ""
+                        val doneLabel = ApkUpdater.formatFileSize(doneBytes).ifEmpty { "0 MB" }
+                        val totalLabel = ApkUpdater.formatFileSize(totalBytes)
+                        val notifText = if (totalLabel.isNotEmpty()) "$doneLabel / $totalLabel$speedSuffix" else "$doneLabel$speedSuffix"
+                        DownloadKeepAliveService.updateProgress(this, "Downloading ${app.name}", notifText, percent)
+                        runOnUiThread {
+                            if (percent >= 0) {
+                                bannerProgressRing.isIndeterminate = false
+                                bannerProgressRing.progress = percent
+                                tvStatus.text = "${app.name} • $notifText"
+                            } else {
+                                bannerProgressRing.isIndeterminate = true
+                                tvStatus.text = "Downloading ${app.name} • $doneLabel$speedSuffix"
+                            }
+                            val dispPos = displayedApps.indexOfFirst { it.id == appId }
+                            val vh = if (dispPos >= 0) recycler.findViewHolderForAdapterPosition(dispPos) as? AppAdapter.VH else null
+                            vh?.let {
+                                it.progressRing.visibility = View.VISIBLE
+                                if (percent >= 0) {
+                                    it.progressRing.isIndeterminate = false
+                                    it.progressRing.progress = percent
+                                    it.tvLast.text = "$percent%$speedSuffix"
+                                } else {
+                                    it.progressRing.isIndeterminate = true
+                                    it.tvLast.text = "$doneLabel$speedSuffix"
+                                }
+                                it.btnUpdate.text = "Cancel"
+                            }
+                        }
                     }
                 } finally {
                     DownloadKeepAliveService.stop(this)
@@ -690,8 +917,14 @@ class MainActivity : AppCompatActivity() {
 
                 activeAppId = null
                 activeCancellation = null
-                runOnUiThread {
-                    launchSessionInstall(appId, dl.file)
+                if (AppPrefs.isPreferShizuku(this) && ShizukuHelper.trySilentInstall(dl.file)) {
+                    runOnUiThread {
+                        handleInstallCallback(appId, PackageInstaller.STATUS_SUCCESS, null, null)
+                    }
+                } else {
+                    runOnUiThread {
+                        launchSessionInstall(appId, dl.file)
+                    }
                 }
             } catch (_: ApkUpdater.CancelledException) {
                 activeAppId = null
@@ -718,6 +951,12 @@ class MainActivity : AppCompatActivity() {
             val tvName: TextView = v.findViewById(R.id.tvAppName)
             val tvLast: TextView = v.findViewById(R.id.tvLastVersion)
             val tvDetails: TextView = v.findViewById(R.id.tvDetails)
+            val layoutCardActions: View = v.findViewById(R.id.layoutCardActions)
+            val btnActionOpen: MaterialButton = v.findViewById(R.id.btnActionOpen)
+            val btnActionSkip: MaterialButton = v.findViewById(R.id.btnActionSkip)
+            val btnActionMute: MaterialButton = v.findViewById(R.id.btnActionMute)
+            val btnActionAuto: MaterialButton = v.findViewById(R.id.btnActionAuto)
+            val btnActionRollback: MaterialButton = v.findViewById(R.id.btnActionRollback)
             val btnChevron: ImageButton = v.findViewById(R.id.btnChevron)
             val progressRing: CircularProgressIndicator = v.findViewById(R.id.progressRing)
             val btnUpdate: MaterialButton = v.findViewById(R.id.btnUpdate)
@@ -805,14 +1044,69 @@ class MainActivity : AppCompatActivity() {
 
             val expanded = expandedIds.contains(app.id)
             holder.tvDetails.visibility = if (expanded) View.VISIBLE else View.GONE
+            holder.layoutCardActions.visibility = if (expanded) View.VISIBLE else View.GONE
             holder.btnChevron.rotation = if (expanded) 180f else 0f
             val curVerText = if (installedVer != null) "v$installedVer" else "Not installed"
             val latestVerText = app.lastRemoteModTag.ifBlank { "Tap Update to check" }
             val lastChange = app.updateHistory.firstOrNull()
-            holder.tvDetails.text = if (lastChange != null) {
-                "Installed: $curVerText\nLatest: $latestVerText\nHistory: $lastChange"
-            } else {
-                "Installed: $curVerText\nLatest: $latestVerText"
+            val detailLines = mutableListOf("Installed: $curVerText • Latest: $latestVerText")
+            if (app.consecutiveFailures >= 2 && app.lastError.isNotBlank()) {
+                detailLines.add("Status: ${app.lastError} (${app.consecutiveFailures}x failed)")
+            }
+            if (app.changelog.isNotBlank()) {
+                detailLines.add("What's New: ${app.changelog}")
+            }
+            if (lastChange != null) {
+                detailLines.add("History: $lastChange")
+            }
+            holder.tvDetails.text = detailLines.joinToString("\n")
+
+            holder.btnActionOpen.visibility = if (installedVer != null && app.packageName.isNotBlank()) View.VISIBLE else View.GONE
+            holder.btnActionOpen.setOnClickListener {
+                val launch = packageManager.getLaunchIntentForPackage(app.packageName)
+                if (launch != null) startActivity(launch)
+                else Toast.makeText(this@MainActivity, "Cannot open ${app.name}", Toast.LENGTH_SHORT).show()
+            }
+            holder.btnActionSkip.text = if (app.ignoredModTag == app.lastRemoteModTag && app.ignoredModTag.isNotBlank()) "Unskip" else "Skip"
+            holder.btnActionSkip.setOnClickListener {
+                val i = apps.indexOfFirst { it.id == app.id }
+                if (i >= 0) {
+                    val cur = apps[i]
+                    val unskip = cur.ignoredModTag == cur.lastRemoteModTag && cur.ignoredModTag.isNotBlank()
+                    apps[i] = cur.copy(
+                        ignoredModTag = if (unskip) "" else cur.lastRemoteModTag,
+                        updateAvailable = if (unskip) cur.updateAvailable else false
+                    )
+                    AppStore.save(this@MainActivity, apps)
+                    rebuildDisplayedList()
+                    refreshSummary()
+                }
+            }
+            holder.btnActionMute.text = if (app.mutedNotifications) "Unmute" else "Mute"
+            holder.btnActionMute.setOnClickListener {
+                val i = apps.indexOfFirst { it.id == app.id }
+                if (i >= 0) {
+                    apps[i] = apps[i].copy(mutedNotifications = !apps[i].mutedNotifications)
+                    AppStore.save(this@MainActivity, apps)
+                    notifyItemChanged(holder.adapterPosition)
+                }
+            }
+            holder.btnActionAuto.text = if (app.autoCheckEnabled) "Auto: ON" else "Auto: OFF"
+            holder.btnActionAuto.setOnClickListener {
+                val i = apps.indexOfFirst { it.id == app.id }
+                if (i >= 0) {
+                    apps[i] = apps[i].copy(autoCheckEnabled = !apps[i].autoCheckEnabled)
+                    AppStore.save(this@MainActivity, apps)
+                    notifyItemChanged(holder.adapterPosition)
+                }
+            }
+            val rbFile = if (app.rollbackApkPath.isNotBlank()) File(app.rollbackApkPath) else null
+            holder.btnActionRollback.visibility = if (rbFile != null && rbFile.exists()) View.VISIBLE else View.GONE
+            holder.btnActionRollback.text = if (app.rollbackModTag.isNotBlank()) "Rollback ${app.rollbackModTag}" else "Rollback"
+            holder.btnActionRollback.setOnClickListener {
+                if (rbFile != null && rbFile.exists()) {
+                    launchSessionInstall(app.id, rbFile)
+                }
             }
 
             holder.btnChevron.setOnClickListener {

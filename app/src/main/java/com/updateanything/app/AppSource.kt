@@ -23,7 +23,15 @@ data class AppSource(
     val installedVersionCode: Long = 0L,
     val lastInstalledModTag: String = "",
     val isCustom: Boolean = false,
-    val fallbackUrls: List<String> = emptyList()
+    val fallbackUrls: List<String> = emptyList(),
+    val changelog: String = "",
+    val ignoredModTag: String = "",
+    val autoCheckEnabled: Boolean = true,
+    val mutedNotifications: Boolean = false,
+    val lastError: String = "",
+    val consecutiveFailures: Int = 0,
+    val rollbackApkPath: String = "",
+    val rollbackModTag: String = ""
 )
 
 object AppStore {
@@ -127,7 +135,15 @@ object AppStore {
                     installedVersionCode = obj.optLong("installedVersionCode", 0L),
                     lastInstalledModTag = obj.optString("lastInstalledModTag", ""),
                     isCustom = obj.optBoolean("isCustom", false),
-                    fallbackUrls = fallbacks
+                    fallbackUrls = fallbacks,
+                    changelog = obj.optString("changelog", ""),
+                    ignoredModTag = obj.optString("ignoredModTag", ""),
+                    autoCheckEnabled = obj.optBoolean("autoCheckEnabled", true),
+                    mutedNotifications = obj.optBoolean("mutedNotifications", false),
+                    lastError = obj.optString("lastError", ""),
+                    consecutiveFailures = obj.optInt("consecutiveFailures", 0),
+                    rollbackApkPath = obj.optString("rollbackApkPath", ""),
+                    rollbackModTag = obj.optString("rollbackModTag", "")
                 )
             )
         }
@@ -190,6 +206,14 @@ object AppStore {
                 if (app.lastInstalledModTag.isNotEmpty()) put("lastInstalledModTag", app.lastInstalledModTag)
                 if (app.isCustom) put("isCustom", true)
                 if (app.fallbackUrls.isNotEmpty()) put("fallbackUrls", JSONArray(app.fallbackUrls))
+                if (app.changelog.isNotEmpty()) put("changelog", app.changelog)
+                if (app.ignoredModTag.isNotEmpty()) put("ignoredModTag", app.ignoredModTag)
+                if (!app.autoCheckEnabled) put("autoCheckEnabled", false)
+                if (app.mutedNotifications) put("mutedNotifications", true)
+                if (app.lastError.isNotEmpty()) put("lastError", app.lastError)
+                if (app.consecutiveFailures > 0) put("consecutiveFailures", app.consecutiveFailures)
+                if (app.rollbackApkPath.isNotEmpty()) put("rollbackApkPath", app.rollbackApkPath)
+                if (app.rollbackModTag.isNotEmpty()) put("rollbackModTag", app.rollbackModTag)
             })
         }
         return arr.toString()

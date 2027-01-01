@@ -44,7 +44,8 @@ object ApkUpdater {
         val apkUrl: String,
         val fileName: String,
         val modTag: String,
-        val contentLengthBytes: Long
+        val contentLengthBytes: Long,
+        val changelog: String = ""
     )
 
     data class DownloadResult(
@@ -392,6 +393,7 @@ object ApkUpdater {
         return try {
             val obj = org.json.JSONObject(jsonStr)
             val tag = obj.optString("tag_name", "").trim()
+            val body = obj.optString("body", "").trim().replace(Regex("\\s+"), " ").take(350)
             val assets = obj.optJSONArray("assets") ?: return null
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
@@ -404,7 +406,8 @@ object ApkUpdater {
                         apkUrl = url,
                         fileName = fileName,
                         modTag = modTag,
-                        contentLengthBytes = size
+                        contentLengthBytes = size,
+                        changelog = body
                     )
                 }
             }
@@ -488,10 +491,59 @@ object ApkUpdater {
         )
     }
 
+    fun hasEnoughStorage(context: Context, requiredBytes: Long): Boolean {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return true
+        return try {
+            val stat = android.os.StatFs(dir.absolutePath)
+            val minNeeded = maxOf(requiredBytes * 2L, 150L * 1024L * 1024L)
+            stat.availableBytes >= minNeeded
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun getCacheSizeBytes(context: Context): Long {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return 0L
+        return dir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
+    }
+
+    fun clearApkCache(context: Context): Int {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return 0
+        var count = 0
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.endsWith(".apk") || f.name.endsWith(".part"))) {
+                if (f.delete()) count++
+            }
+        }
+        return count
+    }
+
+    fun copyToRollbackVault(context: Context, appId: String, apkFile: File): String {
+        return try {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return ""
+            val vaultFile = File(dir, "rollback_${appId}.apk")
+            if (apkFile.absolutePath == vaultFile.absolutePath) return vaultFile.absolutePath
+            apkFile.copyTo(vaultFile, overwrite = true)
+            vaultFile.absolutePath
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun formatSpeedAndEta(bytesPerSec: Long, etaSec: Long): String {
+        val mbPerSec = bytesPerSec / (1024.0 * 1024.0)
+        val speedStr = if (mbPerSec >= 1.0) String.format("%.1f MB/s", mbPerSec) else "${(bytesPerSec / 1024L).coerceAtLeast(1L)} KB/s"
+        val etaStr = if (etaSec in 1..3600) {
+            if (etaSec >= 60) "${etaSec / 60}m ${etaSec % 60}s left" else "${etaSec}s left"
+        } else ""
+        return if (etaStr.isNotEmpty()) "$speedStr • $etaStr" else speedStr
+    }
+
     fun downloadApk(
         context: Context,
         apkUrl: String,
         cancellation: DownloadCancellation? = null,
+        onSpeed: ((Long, Long) -> Unit)? = null,
         onProgress: ((Int, Long, Long) -> Unit)? = null
     ): DownloadResult {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
@@ -504,7 +556,9 @@ object ApkUpdater {
         val partFile = File(dir, "$fileName.part")
 
         dir.listFiles()?.forEach { existing ->
-            if (existing.name.endsWith(".part") || (existing.name.endsWith(".apk") && existing.name != fileName)) {
+            if (existing.name.endsWith(".part") ||
+                (existing.name.endsWith(".apk") && existing.name != fileName && !existing.name.startsWith("rollback_"))
+            ) {
                 existing.delete()
             }
         }
@@ -527,6 +581,7 @@ object ApkUpdater {
             totalBytes = conn.contentLengthLong
             var lastPercent = -1
             var lastReportedBytes = 0L
+            val startedAtMs = System.currentTimeMillis()
             val buffer = ByteArray(65536)
 
             conn.inputStream.use { input ->
@@ -540,15 +595,24 @@ object ApkUpdater {
                         output.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         downloadedBytes += read
+                        val elapsedMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(1L)
+                        val speedBps = (downloadedBytes * 1000L) / elapsedMs
+                        val etaSec = if (totalBytes > downloadedBytes && speedBps > 0L) {
+                            (totalBytes - downloadedBytes) / speedBps
+                        } else {
+                            -1L
+                        }
                         if (onProgress != null) {
                             if (totalBytes > 0) {
                                 val percent = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
                                 if (percent != lastPercent) {
                                     lastPercent = percent
+                                    onSpeed?.invoke(speedBps, etaSec)
                                     onProgress(percent, downloadedBytes, totalBytes)
                                 }
                             } else if (downloadedBytes - lastReportedBytes >= 524288L) {
                                 lastReportedBytes = downloadedBytes
+                                onSpeed?.invoke(speedBps, -1L)
                                 onProgress(-1, downloadedBytes, -1L)
                             }
                         }

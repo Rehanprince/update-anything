@@ -123,4 +123,109 @@
         android:textColor="#DCE4EE"
         android:textSize="12sp"
         android:visibility="gone" />
+
+    <HorizontalScrollView
+        android:id="@+id/layoutCardActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="8dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionOpen"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Open"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_lime"
+                android:textSize="11.5sp"
+                app:cornerRadius="15dp"
+                app:strokeColor="#66CEFA00"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionSkip"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Skip"
+                android:textAllCaps="false"
+                android:textColor="#DCE4EE"
+                android:textSize="11.5sp"
+                app:cornerRadius="15dp"
+                app:strokeColor="#44FFFFFF"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionMute"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Mute"
+                android:textAllCaps="false"
+                android:textColor="#DCE4EE"
+                android:textSize="11.5sp"
+                app:cornerRadius="15dp"
+                app:strokeColor="#44FFFFFF"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionAuto"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Auto: ON"
+                android:textAllCaps="false"
+                android:textColor="#DCE4EE"
+                android:textSize="11.5sp"
+                app:cornerRadius="15dp"
+                app:strokeColor="#44FFFFFF"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionRollback"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Rollback"
+                android:textAllCaps="false"
+                android:textColor="#FFB74D"
+                android:textSize="11.5sp"
+                android:visibility="gone"
+                app:cornerRadius="15dp"
+                app:strokeColor="#66FFB74D"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+    </HorizontalScrollView>
 </LinearLayout>

@@ -24,6 +24,7 @@
         <package android:name="com.snapchatpro.android" />
         <package android:name="com.youtube.pro" />
         <package android:name="com.sammods.youtube" />
+        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <application
@@ -49,6 +50,17 @@
             android:name=".DownloadKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".UpdateWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/update_widget_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
