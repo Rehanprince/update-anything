@@ -5,6 +5,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.imageview.ShapeableImageView
 
@@ -17,14 +19,7 @@ data class HistoryItem(
 
 class HistoryAdapter(
     private val context: Context
-) : RecyclerView.Adapter<HistoryAdapter.VH>() {
-
-    private var items: List<HistoryItem> = emptyList()
-
-    fun submitList(newItems: List<HistoryItem>) {
-        items = newItems
-        notifyDataSetChanged()
-    }
+) : ListAdapter<HistoryItem, HistoryAdapter.VH>(DIFF) {
 
     inner class VH(v: View) : RecyclerView.ViewHolder(v) {
         val tvIcon: TextView = v.findViewById(R.id.tvHistIcon)
@@ -39,10 +34,8 @@ class HistoryAdapter(
         return VH(v)
     }
 
-    override fun getItemCount(): Int = items.size
-
     override fun onBindViewHolder(holder: VH, position: Int) {
-        val item = items[position]
+        val item = getItem(position)
         val icon = ApkUpdater.getAppIcon(context, item.app)
         if (icon != null) {
             holder.ivIcon.setImageDrawable(icon)
@@ -59,6 +52,14 @@ class HistoryAdapter(
     }
 
     companion object {
+        private val DIFF = object : DiffUtil.ItemCallback<HistoryItem>() {
+            override fun areItemsTheSame(oldItem: HistoryItem, newItem: HistoryItem): Boolean =
+                oldItem.app.id == newItem.app.id && oldItem.timestampMs == newItem.timestampMs && oldItem.versionChange == newItem.versionChange
+
+            override fun areContentsTheSame(oldItem: HistoryItem, newItem: HistoryItem): Boolean =
+                oldItem == newItem
+        }
+
         fun buildItems(apps: List<AppSource>): List<HistoryItem> {
             return apps.flatMap { app ->
                 app.updateHistory.map { raw ->

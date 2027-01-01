@@ -30,6 +30,21 @@ object UpdateCheckCoordinator {
                 consecutiveFailures = app.consecutiveFailures + 1
             )
         }
+        if (release.notModified) {
+            val hasUpdate = if (app.ignoredModTag.isNotBlank() && app.ignoredModTag == app.lastRemoteModTag) {
+                false
+            } else {
+                app.updateAvailable
+            }
+            return app.copy(
+                lastCheckedAtMs = nowMs,
+                lastEtag = release.etag.ifBlank { app.lastEtag },
+                lastModifiedHeader = release.lastModified.ifBlank { app.lastModifiedHeader },
+                lastError = "",
+                consecutiveFailures = 0,
+                updateAvailable = hasUpdate
+            )
+        }
         val ignored = app.ignoredModTag.isNotBlank() && app.ignoredModTag == release.modTag
         val hasUpdate = if (ignored) false else ApkUpdater.hasPendingUpdate(app, installedVer, release)
         return app.copy(
@@ -37,6 +52,8 @@ object UpdateCheckCoordinator {
             lastRemoteModTag = release.modTag,
             lastRemoteSizeBytes = if (release.contentLengthBytes > 0L) release.contentLengthBytes else app.lastRemoteSizeBytes,
             changelog = release.changelog.ifBlank { app.changelog },
+            lastEtag = release.etag.ifBlank { app.lastEtag },
+            lastModifiedHeader = release.lastModified.ifBlank { app.lastModifiedHeader },
             lastError = "",
             consecutiveFailures = 0,
             updateAvailable = hasUpdate

@@ -432,7 +432,6 @@ class MainActivity : AppCompatActivity() {
             .sortedBy { if (hasVisibleUpdate(it)) 0 else 1 }
         tvEmptyState.visibility = if (displayedApps.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
-        UpdateWidgetProvider.refreshAll(this)
     }
 
     private fun refreshSummary() {
@@ -478,6 +477,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "Tap Update to install latest"
             }
+            UpdateWidgetProvider.refreshAll(this)
         }
         refreshHistoryTab()
     }
@@ -581,6 +581,13 @@ class MainActivity : AppCompatActivity() {
 
         val appIdx = apps.indexOfFirst { it.id == appId }
         val app = apps.getOrNull(appIdx)
+        val expectedCert = app?.expectedCertSha256.orEmpty()
+        if (!ApkUpdater.verifyPinnedCert(this, apkFile, expectedCert)) {
+            apkFile.delete()
+            Toast.makeText(this, "Blocked: APK signature mismatch!", Toast.LENGTH_LONG).show()
+            tvStatus.text = "${app?.name ?: "App"}: signature check failed"
+            return
+        }
         val targetPkg = app?.packageName.orEmpty()
         if (ApkUpdater.hasSignatureConflict(this, apkFile, targetPkg)) {
             AlertDialog.Builder(this)

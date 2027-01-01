@@ -61,5 +61,32 @@ class UpdateCheckCoordinatorTest {
         val updated = UpdateCheckCoordinator.applyReleaseCheck(app, "14.29.0.50", release, 3000L)
         assertFalse(updated.updateAvailable)
     }
+
+    @Test
+    fun applyReleaseCheckHandles304NotModifiedWithoutWipingState() {
+        val app = AppSource(
+            id = "instapro2",
+            name = "InstaPro 2",
+            pageUrl = "https://www.instamod.app/",
+            lastRemoteModTag = "v16.25",
+            lastEtag = "\"abc123\"",
+            consecutiveFailures = 2,
+            lastError = "Old error",
+            updateAvailable = true
+        )
+        val notMod = ApkUpdater.RemoteRelease(
+            apkUrl = "",
+            fileName = "InstaPro2.apk",
+            modTag = "v16.25",
+            contentLengthBytes = 190_000_000L,
+            etag = "\"abc123\"",
+            notModified = true
+        )
+        val updated = UpdateCheckCoordinator.applyReleaseCheck(app, "453.0.0.57.79", notMod, 5000L)
+        assertEquals(0, updated.consecutiveFailures)
+        assertEquals("", updated.lastError)
+        assertEquals("v16.25", updated.lastRemoteModTag)
+        assertTrue(updated.updateAvailable)
+    }
 }
 

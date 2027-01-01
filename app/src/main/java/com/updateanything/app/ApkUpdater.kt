@@ -48,7 +48,10 @@ object ApkUpdater {
         val fileName: String,
         val modTag: String,
         val contentLengthBytes: Long,
-        val changelog: String = ""
+        val changelog: String = "",
+        val etag: String = "",
+        val lastModified: String = "",
+        val notModified: Boolean = false
     )
 
     data class DownloadResult(
@@ -387,36 +390,9 @@ object ApkUpdater {
         }
     }
 
-    fun fetchHtml(url: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 15_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-        }
-        return try {
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
+    fun fetchHtml(url: String): String = HttpClient.fetchText(url)
 
-    private fun probeContentLength(url: String): Long {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "HEAD"
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-        }
-        return try {
-            conn.contentLengthLong
-        } catch (_: Exception) {
-            -1L
-        } finally {
-            conn.disconnect()
-        }
-    }
+    private fun probeContentLength(url: String): Long = HttpClient.probeContentLength(url)
 
     fun extractGitHubRelease(jsonStr: String): RemoteRelease? {
         return try {
@@ -446,7 +422,30 @@ object ApkUpdater {
         }
     }
 
+    fun verifyPinnedCert(context: Context, apkFile: File, expectedCertSha256: String): Boolean {
+        if (expectedCertSha256.isBlank()) return true
+        val actual = getApkCertSha256(context, apkFile)
+        return actual.isNotBlank() && actual.equals(expectedCertSha256, ignoreCase = true)
+    }
+
     fun resolveRemoteRelease(app: AppSource): RemoteRelease? {
+        if (app.lastRemoteModTag.isNotBlank() && (app.lastEtag.isNotBlank() || app.lastModifiedHeader.isNotBlank())) {
+            val cond = runCatching {
+                HttpClient.fetchConditional(app.pageUrl, app.lastEtag, app.lastModifiedHeader)
+            }.getOrNull()
+            if (cond != null && cond.notModified) {
+                return RemoteRelease(
+                    apkUrl = app.lastApkUrl,
+                    fileName = extractFileNameFromUrl(app.lastApkUrl),
+                    modTag = app.lastRemoteModTag,
+                    contentLengthBytes = app.lastRemoteSizeBytes,
+                    changelog = app.changelog,
+                    etag = cond.etag,
+                    lastModified = cond.lastModified,
+                    notModified = true
+                )
+            }
+        }
         val urls = listOf(app.pageUrl) + app.fallbackUrls
         for (url in urls) {
             if (url.isBlank()) continue

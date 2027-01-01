@@ -31,10 +31,14 @@ data class AppSource(
     val lastError: String = "",
     val consecutiveFailures: Int = 0,
     val rollbackApkPath: String = "",
-    val rollbackModTag: String = ""
+    val rollbackModTag: String = "",
+    val expectedCertSha256: String = "",
+    val lastEtag: String = "",
+    val lastModifiedHeader: String = ""
 )
 
 object AppStore {
+    private val storeLock = Any()
     private const val PREFS = "update_anything_prefs"
     private const val KEY_APPS = "apps_json"
     const val REMOTE_SOURCES_URL = "https://raw.githubusercontent.com/Rehanprince/update-anything/main/sources.json"
@@ -143,7 +147,10 @@ object AppStore {
                     lastError = obj.optString("lastError", ""),
                     consecutiveFailures = obj.optInt("consecutiveFailures", 0),
                     rollbackApkPath = obj.optString("rollbackApkPath", ""),
-                    rollbackModTag = obj.optString("rollbackModTag", "")
+                    rollbackModTag = obj.optString("rollbackModTag", ""),
+                    expectedCertSha256 = obj.optString("expectedCertSha256", ""),
+                    lastEtag = obj.optString("lastEtag", ""),
+                    lastModifiedHeader = obj.optString("lastModifiedHeader", "")
                 )
             )
         }
@@ -214,6 +221,9 @@ object AppStore {
                 if (app.consecutiveFailures > 0) put("consecutiveFailures", app.consecutiveFailures)
                 if (app.rollbackApkPath.isNotEmpty()) put("rollbackApkPath", app.rollbackApkPath)
                 if (app.rollbackModTag.isNotEmpty()) put("rollbackModTag", app.rollbackModTag)
+                if (app.expectedCertSha256.isNotEmpty()) put("expectedCertSha256", app.expectedCertSha256)
+                if (app.lastEtag.isNotEmpty()) put("lastEtag", app.lastEtag)
+                if (app.lastModifiedHeader.isNotEmpty()) put("lastModifiedHeader", app.lastModifiedHeader)
             })
         }
         return arr.toString()
@@ -230,6 +240,7 @@ object AppStore {
             if (id.isEmpty() || name.isEmpty() || pageUrl.isEmpty()) continue
             val pkg = obj.optString("packageName", "").trim()
             val pattern = obj.optString("linkPattern", "").trim()
+            val expectedCert = obj.optString("expectedCertSha256", "").trim()
             val fbArr = obj.optJSONArray("fallbackUrls")
             val fallbacks = mutableListOf<String>()
             if (fbArr != null) {
@@ -247,7 +258,8 @@ object AppStore {
                         pageUrl = pageUrl,
                         packageName = pkg,
                         linkPattern = pattern,
-                        fallbackUrls = fallbacks
+                        fallbackUrls = fallbacks,
+                        expectedCertSha256 = expectedCert
                     )
                 )
             } else {
@@ -259,9 +271,12 @@ object AppStore {
                         pageUrl = pageUrl,
                         linkPattern = pattern,
                         fallbackUrls = fallbacks,
+                        expectedCertSha256 = expectedCert.ifBlank { cur.expectedCertSha256 },
                         packageName = cur.packageName.ifBlank { pkg },
                         lastApkUrl = if (urlChanged) "" else cur.lastApkUrl,
-                        lastRemoteModTag = if (urlChanged) "" else cur.lastRemoteModTag
+                        lastRemoteModTag = if (urlChanged) "" else cur.lastRemoteModTag,
+                        lastEtag = if (urlChanged) "" else cur.lastEtag,
+                        lastModifiedHeader = if (urlChanged) "" else cur.lastModifiedHeader
                     )
                 }
             }
@@ -269,7 +284,7 @@ object AppStore {
         return merged
     }
 
-    fun load(context: Context): MutableList<AppSource> {
+    fun load(context: Context): MutableList<AppSource> = synchronized(storeLock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_APPS, null)
         if (raw == null) {
@@ -282,10 +297,10 @@ object AppStore {
         return list
     }
 
-    fun save(context: Context, apps: List<AppSource>) {
+    fun save(context: Context, apps: List<AppSource>) = synchronized(storeLock) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_APPS, toJsonString(apps))
-            .apply()
+            .commit()
     }
 }

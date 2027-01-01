@@ -27,21 +27,45 @@ object InstallSessionHelper {
         }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
-            val total = apkFile.length().coerceAtLeast(1L)
-            var written = 0L
-            val buf = ByteArray(65536)
-            FileInputStream(apkFile).use { input ->
-                session.openWrite("package.apk", 0, total).use { out ->
+            val lowerName = apkFile.name.lowercase()
+            if (lowerName.endsWith(".apkm") || lowerName.endsWith(".xapk")) {
+                java.util.zip.ZipInputStream(FileInputStream(apkFile)).use { zis ->
+                    val buf = ByteArray(65536)
+                    var splitIndex = 0
                     while (true) {
-                        val read = input.read(buf)
-                        if (read == -1) break
-                        out.write(buf, 0, read)
-                        written += read
-                        val pct = ((written * 100) / total).toInt().coerceIn(0, 100)
-                        session.setStagingProgress(written.toFloat() / total.toFloat())
-                        onProgress?.invoke(pct)
+                        val entry = zis.nextEntry ?: break
+                        if (!entry.isDirectory && entry.name.endsWith(".apk", ignoreCase = true)) {
+                            val size = if (entry.size > 0L) entry.size else -1L
+                            session.openWrite("split_${splitIndex++}.apk", 0, size).use { out ->
+                                while (true) {
+                                    val r = zis.read(buf)
+                                    if (r == -1) break
+                                    out.write(buf, 0, r)
+                                }
+                                session.fsync(out)
+                            }
+                        }
+                        zis.closeEntry()
                     }
-                    session.fsync(out)
+                    onProgress?.invoke(100)
+                }
+            } else {
+                val total = apkFile.length().coerceAtLeast(1L)
+                var written = 0L
+                val buf = ByteArray(65536)
+                FileInputStream(apkFile).use { input ->
+                    session.openWrite("package.apk", 0, total).use { out ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            out.write(buf, 0, read)
+                            written += read
+                            val pct = ((written * 100) / total).toInt().coerceIn(0, 100)
+                            session.setStagingProgress(written.toFloat() / total.toFloat())
+                            onProgress?.invoke(pct)
+                        }
+                        session.fsync(out)
+                    }
                 }
             }
 
