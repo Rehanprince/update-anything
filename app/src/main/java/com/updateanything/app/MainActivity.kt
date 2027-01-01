@@ -714,7 +714,16 @@ class MainActivity : AppCompatActivity() {
             }
             Toast.makeText(this, "Update installed!", Toast.LENGTH_SHORT).show()
         } else {
-            tvStatus.text = "Install failed: ${message ?: "cancelled"}"
+            val cached = pendingInstallFile?.second ?: apps.getOrNull(idx)?.let { app ->
+                val name = ApkUpdater.extractFileNameFromUrl(app.lastApkUrl)
+                getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { File(it, name) }
+            }
+            if (cached != null && cached.exists() && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+                tvStatus.text = "Opening standard installer..."
+                runCatching { startActivity(ApkUpdater.installIntent(this, cached)) }
+            } else {
+                tvStatus.text = "Install failed: ${message ?: "cancelled"}"
+            }
         }
         rebuildDisplayedList()
         refreshSummary()
@@ -807,11 +816,13 @@ class MainActivity : AppCompatActivity() {
                         "Downloading ${app.name}..."
                     }
                 }
-                DownloadKeepAliveService.start(
-                    this,
-                    "Downloading ${app.name}",
-                    "Download continues safely in background"
-                )
+                runCatching {
+                    DownloadKeepAliveService.start(
+                        this,
+                        "Downloading ${app.name}",
+                        "Download continues safely in background"
+                    )
+                }
 
                 if (!ApkUpdater.hasEnoughStorage(this, release.contentLengthBytes)) {
                     activeAppId = null
@@ -858,7 +869,7 @@ class MainActivity : AppCompatActivity() {
                         val doneLabel = ApkUpdater.formatFileSize(doneBytes).ifEmpty { "0 MB" }
                         val totalLabel = ApkUpdater.formatFileSize(totalBytes)
                         val notifText = if (totalLabel.isNotEmpty()) "$doneLabel / $totalLabel$speedSuffix" else "$doneLabel$speedSuffix"
-                        DownloadKeepAliveService.updateProgress(this, "Downloading ${app.name}", notifText, percent)
+                        runCatching { DownloadKeepAliveService.updateProgress(this, "Downloading ${app.name}", notifText, percent) }
                         runOnUiThread {
                             if (percent >= 0) {
                                 bannerProgressRing.isIndeterminate = false
