@@ -150,9 +150,6 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
-        findViewById<MaterialButton>(R.id.btnAddCustomApp).setOnClickListener {
-            showAddCustomAppDialog()
-        }
 
         navApps.setOnClickListener { selectTab(0) }
         navHistory.setOnClickListener { selectTab(1) }
@@ -849,58 +846,5 @@ class MainActivity : AppCompatActivity() {
                 true
             }
         }
-    }
-
-    private fun showAddCustomAppDialog() {
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        val etName = android.widget.EditText(this).apply {
-            hint = "App Name (e.g. Spotify Mod)"
-            setSingleLine()
-        }
-        val etUrl = android.widget.EditText(this).apply {
-            hint = "Download Page / GitHub API URL"
-            setSingleLine()
-        }
-        val etPkg = android.widget.EditText(this).apply {
-            hint = "Package Name (optional, e.g. com.example.app)"
-            setSingleLine()
-        }
-        container.addView(etName)
-        container.addView(etUrl)
-        container.addView(etPkg)
-
-        AlertDialog.Builder(this)
-            .setTitle("Add Custom App")
-            .setView(container)
-            .setPositiveButton("Add") { _, _ ->
-                val name = etName.text.toString().trim()
-                val url = etUrl.text.toString().trim()
-                val pkg = etPkg.text.toString().trim()
-                if (name.isEmpty() || !url.startsWith("http")) {
-                    Toast.makeText(this, "Enter a valid name and http(s) URL", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val id = "custom_" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_") + "_" + (System.currentTimeMillis() % 10000)
-                apps.add(
-                    AppSource(
-                        id = id,
-                        name = name,
-                        pageUrl = url,
-                        packageName = pkg,
-                        isCustom = true
-                    )
-                )
-                AppStore.save(this, apps)
-                rebuildDisplayedList()
-                refreshSummary()
-                selectTab(0)
-                queueChecks(downloadIfPending = false)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 }
