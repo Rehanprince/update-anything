@@ -18,10 +18,12 @@ class UpdateWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun refreshAll(context: Context) {
-            val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, UpdateWidgetProvider::class.java))
-            for (id in ids) {
-                updateWidget(context, mgr, id)
+            runCatching {
+                val mgr = AppWidgetManager.getInstance(context) ?: return
+                val ids = mgr.getAppWidgetIds(ComponentName(context, UpdateWidgetProvider::class.java))
+                for (id in ids) {
+                    updateWidget(context, mgr, id)
+                }
             }
         }
 
@@ -54,3 +56,4 @@ class UpdateWidgetProvider : AppWidgetProvider() {
         }
     }
 }
+

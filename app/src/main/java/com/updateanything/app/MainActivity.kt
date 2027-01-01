@@ -196,7 +196,6 @@ class MainActivity : AppCompatActivity() {
         btnFilterAll.setOnClickListener { updateFilterMode(0) }
         btnFilterUpdates.setOnClickListener { updateFilterMode(1) }
         btnFilterInstalled.setOnClickListener { updateFilterMode(2) }
-        updateFilterMode(0)
 
         switchWifiOnly.isChecked = AppPrefs.isWifiOnly(this)
         switchWifiOnly.setOnCheckedChangeListener { _, checked ->
@@ -286,7 +285,7 @@ class MainActivity : AppCompatActivity() {
 
         scheduleBackgroundChecks()
         reconcileInstalledStates()
-        rebuildDisplayedList()
+        updateFilterMode(0)
         refreshSummary()
 
         // Silently check for updates on launch only if never checked or stale (>6 hours)

@@ -48,3 +48,4 @@ object AppPrefs {
     fun isCurrentlyQuietHours(hourOfDay24: Int): Boolean =
         hourOfDay24 >= 23 || hourOfDay24 < 7
 }
+
